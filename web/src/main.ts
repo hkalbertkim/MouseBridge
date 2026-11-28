@@ -1,5 +1,5 @@
 import { A9_DEVICE_FILTERS, hasSupportedA9Configuration, hasA9ReceiverConfiguration } from "./devices.js";
-import { readReceiverA9, readReceiverDpiCapabilities, canEditReceiverDpi, setReceiverInactiveDpi, setReceiverInactivePolling } from "./a9-receiver.js";
+import { readReceiverA9, readReceiverDpiCapabilities, receiverDisplayCapabilities, canEditReceiverDpi, setReceiverInactiveDpi, setReceiverInactivePolling } from "./a9-receiver.js";
 import {
   parsePollingRates, readA9, readA9DpiCapabilities, resolveConfiguredDpis,
   resolveModeDpi, setInactiveDpi, setProvenInactiveWiredPolling,
@@ -308,7 +308,7 @@ export function initializeMouseBridge(doc: Document = document, nav: Navigator =
     }
     render(snapshot);
     try {
-      const capabilities = await readCapabilities(selected,snapshot);
+      const capabilities = isReceiver(selected) ? receiverDisplayCapabilities(selected,snapshot) : await readCapabilities(selected,snapshot);
       if (selected !== device) return false;
       if (expectedLabels && resolveConfiguredDpis(capabilities.info, capabilities.entries)
         .map(slot => slot.cpi.toLocaleString("en-US") + " DPI").join("|") !== expectedLabels.join("|")) {

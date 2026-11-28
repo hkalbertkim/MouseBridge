@@ -28,11 +28,14 @@ async function session<T>(d:HIDDevice,work:(s:Session)=>Promise<T>){
   try{
     await d.open();opened=true;
     async function exchange(frame:Uint8Array){
+      // Match the successful native inspection: let the receiver settle between
+      // reports. This is a delay before transmission, never a write retry.
+      await new Promise<void>(resolve=>setTimeout(resolve,50));
       let timer:ReturnType<typeof setTimeout>|undefined,handler:((e:HIDInputReportEvent)=>void)|undefined;
       try{
         const reply=new Promise<Uint8Array>((resolve,reject)=>{
           handler=e=>{if(e.reportId===A9_RECEIVER.reportId&&e.data.byteLength===31&&e.data.getUint8(0)===frame[0])resolve(new Uint8Array(e.data.buffer,e.data.byteOffset,e.data.byteLength).slice())};
-          d.addEventListener("inputreport",handler);timer=setTimeout(()=>reject(Error("Wireless receiver did not reply. Wake your mouse and refresh settings.")),1800);
+          d.addEventListener("inputreport",handler);timer=setTimeout(()=>reject(Error("Wireless receiver did not reply to 0x"+frame[0]!.toString(16)+". Wake your mouse and refresh settings.")),1800);
         });
         void reply.catch(()=>{});
         await d.sendReport(A9_RECEIVER.reportId,Uint8Array.from(frame));
@@ -104,6 +107,10 @@ export async function readReceiverA9(d:HIDDevice,expected?:Snapshot){
     if(!equal(a.raw,b.raw))throw Error("Settings changed. Read again.");
     return remember(b,d,peer,cap);
   });
+}
+export function receiverDisplayCapabilities(d:HIDDevice,expected:Snapshot):DpiCapabilities {
+  const b=binding(d,expected),info=parseDpiInfo(b.info.slice());
+  return {modelId:TESTED_MODEL,firmware:TESTED_FIRMWARE,info,entries:parseDpis(b.table.slice(),info.encoding)};
 }
 export async function readReceiverDpiCapabilities(d:HIDDevice,expected:Snapshot){
   const b=binding(d,expected);

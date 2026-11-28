@@ -49,6 +49,14 @@ function setup(device=new Device()){
   return {document,hid,device,el:id=>document.getElementById(id)};
 }
 async function click(element){element.dispatchEvent(new Event("click"));await new Promise(resolve=>setTimeout(resolve,0));}
+async function receiverClick(ui,id){
+  await click(ui.el(id));
+  const deadline=Date.now()+15000;
+  while(ui.el("connection-state").dataset.state==="busy"||ui.el("finish-edit").disabled){
+    if(Date.now()>deadline)throw Error("Mock receiver UI did not finish");
+    await new Promise(resolve=>setTimeout(resolve,20));
+  }
+}
 
 test("browser onboarding names the tested boundary and unsupported settings before connection",()=>{
   const html=readFileSync(new URL("../index.html",import.meta.url),"utf8");
@@ -445,7 +453,7 @@ class WirelessDevice extends Device {
 }
 
 test("receiver UI identifies connection, limits DPI choices, and stages combined settings",async()=>{
-  const ui=setup(new WirelessDevice);await click(ui.el("connect"));
+  const ui=setup(new WirelessDevice);await receiverClick(ui,"connect");
   assert.equal(ui.el("connection-state").textContent,"Connected");
   assert.equal(ui.el("connection-kind").textContent,"2.4GHz receiver");
   assert.deepEqual(ui.el("friendly-mode").children.map(x=>x.value),["2"]);
@@ -456,29 +464,29 @@ test("receiver UI identifies connection, limits DPI choices, and stages combined
   await click(ui.el("dpi-choices").children[1]);await click(ui.el("polling-500"));
   assert.match(ui.el("draft-summary").textContent,/2.4GHz polling · Preset 3 — 500 Hz/);
   assert.equal(ui.device.frames.filter(f=>f[0]===0x60&&f[2]!==0).length,0);
-  await click(ui.el("friendly-apply"));
+  await receiverClick(ui,"friendly-apply");
   assert.equal(ui.el("finish-result").dataset.outcome,"success");
   assert.deepEqual(ui.device.frames.filter(f=>f[0]===0x60&&f[2]!==0).map(f=>f.slice(2,7)),[[15,4,6,3,2],[240,240,240,224,240]]);
   assert.equal(ui.device.settings[5],0xe3);
   assert.equal(ui.device.opened,false);
 });
 test("receiver preset 3 active locks both editors; no-change Finish remains read-only",async()=>{
- const d=new WirelessDevice;d.settings[1]=2;const ui=setup(d);await click(ui.el("connect"));
+ const d=new WirelessDevice;d.settings[1]=2;const ui=setup(d);await receiverClick(ui,"connect");
  assert.equal(ui.el("friendly-controls").hidden,true);assert.equal(ui.el("controls").hidden,true);assert.equal(ui.el("polling-controls").hidden,true);
- await click(ui.el("friendly-apply"));assert.equal(ui.el("finish-result").dataset.outcome,"success");
+ await receiverClick(ui,"friendly-apply");assert.equal(ui.el("finish-result").dataset.outcome,"success");
  assert.equal(d.frames.filter(f=>f[0]===0x60&&f[2]!==0).length,0);
 });
 test("receiver preset 3 unverified saved DPI cannot be edited; polling still available",async()=>{
- const d=new WirelessDevice;d.settings[5]=0xf6;const ui=setup(d);await click(ui.el("connect"));
+ const d=new WirelessDevice;d.settings[5]=0xf6;const ui=setup(d);await receiverClick(ui,"connect");
  assert.equal(ui.el("friendly-controls").hidden,true);assert.equal(ui.el("polling-controls").hidden,false);
 });
 test("receiver failure preserves verified-at-write reporting and stops",async()=>{
- const d=new WirelessDevice;d.pollingMismatch=true;const ui=setup(d);await click(ui.el("connect"));
- await click(ui.el("dpi-choices").children[1]);await click(ui.el("polling-250"));await click(ui.el("friendly-apply"));
+ const d=new WirelessDevice;d.pollingMismatch=true;const ui=setup(d);await receiverClick(ui,"connect");
+ await click(ui.el("dpi-choices").children[1]);await click(ui.el("polling-250"));await receiverClick(ui,"friendly-apply");
  assert.equal(ui.el("finish-result").dataset.outcome,"error");assert.match(ui.el("finish-summary").textContent,/Verified at write: Sensitivity/);assert.match(ui.el("finish-summary").textContent,/Not confirmed: 2.4GHz polling/);
  assert.equal(d.frames.filter(f=>f[0]===0x60&&f[2]!==0).length,2);
 });
 test("Bluetooth device ID is rejected and multiple valid devices require explicit selection",async()=>{
- const d=new WirelessDevice;d.productId=0x26;const ui=setup(d);await click(ui.el("connect"));assert.equal(ui.el("friendly-controls").hidden,true);assert.equal(d.frames.length,0);
+ const d=new WirelessDevice;d.productId=0x26;const ui=setup(d);await receiverClick(ui,"connect");assert.equal(ui.el("friendly-controls").hidden,true);assert.equal(d.frames.length,0);
  const both=setup();both.hid.devices.push(new WirelessDevice);await click(both.el("connect"));assert.equal(both.el("connection-state").textContent,"Check selection");assert.equal(both.device.frames.length,0);
 });
