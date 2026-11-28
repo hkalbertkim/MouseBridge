@@ -1,0 +1,4 @@
+<!doctype html><meta charset="utf-8"><title>MouseBridge A9 polling QA</title>
+<main><h1>Isolated A9 polling QA</h1><p>Choose one fixed operation only: exact A9 eb02, wired inactive preset 3, either 1000 → 250 → 1000 Hz or separately 1000 → 125 → 1000 Hz. Each preparation performs fresh reads only. Execution requires a separate click and the choice is one-shot.</p>
+<button data-prepare="prepare250">Prepare fixed 250 Hz transaction</button> <button data-prepare="prepare125">Prepare fixed 125 Hz transaction</button> <button id="execute" disabled>Execute chosen transaction once and restore</button>
+<pre id="output">No device access or write occurs on load.</pre></main><script type="module" src="./client.mjs"></script>

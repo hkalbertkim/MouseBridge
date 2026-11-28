@@ -1,0 +1,70 @@
+name: Manual GitHub Pages release
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_confirmation:
+        description: Type RELEASE after owner approval and all documented gates pass
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.event.inputs.release_confirmation == 'RELEASE'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the selected commit
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install locked dependencies
+        working-directory: web
+        run: npm ci
+      - name: Build the fixed-path release artifact
+        run: scripts/build-private-web-release.sh
+      - name: Verify commit, checksums, provenance, and license
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(cat artifacts/web-private/SOURCE_COMMIT)" = "$GITHUB_SHA"
+          (cd artifacts/web-private/site && sha256sum --check ../SHA256SUMS)
+          cmp LICENSE artifacts/web-private/site/LICENSE.txt
+          cmp vendor/inphic-mouse-macos/LICENSE artifacts/web-private/site/LICENSE-UPSTREAM.txt
+          if find artifacts/web-private/site -type l -print -quit | grep -q .; then
+            echo "Release site must not contain symlinks." >&2
+            exit 1
+          fi
+      - name: Upload the verified site only
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: artifacts/web-private/site
+
+  deploy:
+    if: github.event.inputs.release_confirmation == 'RELEASE'
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      actions: read
+      pages: write
+      id-token: write
+    steps:
+      - name: Deploy the verified artifact
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#eef4ff">
+  <meta name="description" content="Connect a wired INPHIC A9 to your Mac and adjust sensitivity and polling rate in Chrome.">
+  <title>MouseBridge — Mouse settings</title>
+  <link rel="icon" href="./assets/icon.png" type="image/png">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <a class="skip" href="#device">Skip to mouse connection</a>
+  <div class="page">
+    <header class="masthead">
+      <img class="wordmark" src="./assets/wordmark.webp" width="666" height="160" alt="MouseBridge">
+      <span class="version">v0.1</span>
+    </header>
+    <main>
+      <section class="hero" aria-labelledby="headline">
+        <div class="hero-copy">
+          <h1 id="headline">Configure your<br>mouse in the browser.</h1>
+          <p>No installation. No account. No telemetry.</p>
+        </div>
+        <img class="hero-art" src="./assets/hero.webp" width="484" height="360" alt="">
+      </section>
+
+      <p class="compatibility-note"><strong>Supported mouse:</strong> INPHIC A9 Explorer V2 · USB cable · Chrome on macOS. <a href="#request-support">Request another model</a></p>
+
+      <div class="setup">
+        <ol class="steps" aria-label="Getting started">
+          <li>
+            <span class="step-no" aria-hidden="true">1</span>
+            <span class="tile" aria-hidden="true"><i class="mouse-shape"></i></span>
+            <div><strong>Plug in your mouse</strong><p>Use a USB data cable to connect it to your Mac.</p></div>
+          </li>
+          <li>
+            <span class="step-no" aria-hidden="true">2</span>
+            <span class="tile" aria-hidden="true"><i class="pointer-shape"></i></span>
+            <div><strong>Connect it here</strong><p>Select Connect mouse, then choose your mouse in Chrome.</p></div>
+          </li>
+          <li>
+            <span class="step-no" aria-hidden="true">3</span>
+            <span class="tile" aria-hidden="true"><i class="sliders-shape"></i></span>
+            <div><strong>Adjust your settings</strong><p>Choose your settings, then select Save &amp; Finish.</p></div>
+          </li>
+        </ol>
+
+        <section class="device-card" aria-labelledby="device">
+          <img class="device-art" src="./assets/device.webp" width="178" height="121" alt="">
+          <div class="device-copy">
+            <div class="device-title"><h2 id="device">INPHIC A9</h2><span id="connection-state" class="state">Checking browser</span></div>
+            <p id="status" role="status" aria-live="polite">Checking browser support…</p>
+          </div>
+          <div class="device-actions">
+            <button class="primary" id="connect" disabled>Connect mouse</button>
+            <button class="secondary" id="reconnect" disabled>Refresh settings</button>
+          </div>
+        </section>
+      </div>
+
+      <section class="settings-card" id="settings-card" aria-labelledby="settings">
+        <h2 id="settings" class="sr-only">Mouse settings</h2>
+        <nav class="tabs" aria-label="Settings categories" role="tablist">
+          <button class="tab" id="tab-performance" role="tab" data-panel="performance" aria-controls="performance" aria-selected="true" aria-pressed="true" tabindex="0">Performance</button>
+          <button class="tab" id="tab-buttons" role="tab" data-panel="buttons" aria-controls="buttons" aria-selected="false" aria-pressed="false" tabindex="-1">Buttons <small>Unsupported</small></button>
+          <button class="tab" id="tab-lighting" role="tab" data-panel="lighting" aria-controls="lighting" aria-selected="false" aria-pressed="false" tabindex="-1">Lighting <small>Unsupported</small></button>
+        </nav>
+
+        <div id="performance" role="tabpanel" aria-labelledby="tab-performance">
+          <section class="setting preset-guide" aria-labelledby="preset-heading">
+            <div class="setting-title">
+              <span class="tile" aria-hidden="true"><i class="sliders-shape"></i></span>
+              <div><h3 id="preset-heading">Your mouse presets</h3><p>Four editable profiles saved on your mouse.</p></div>
+            </div>
+            <p class="guide-intro">Use a preset for work, gaming or precise editing.</p>
+            <div id="preset-overview" class="preset-overview" aria-label="Saved mouse presets" hidden></div>
+            <p id="preset-instruction" class="guide-tip">Only inactive presets can be edited. Switch presets on the mouse, then refresh. Wired polling: inactive preset 3 only.</p>
+          </section>
+          <section class="setting" aria-labelledby="sensitivity">
+            <div class="setting-title">
+              <span class="tile" aria-hidden="true"><i class="target-shape"></i></span>
+              <div><h3 id="sensitivity">Sensitivity (DPI)</h3><p>How far the cursor moves when you move your mouse.</p></div>
+            </div>
+            <div class="setting-guide" aria-label="Choosing a sensitivity">
+              <div class="guide-option"><strong>Lower DPI · more control</strong><p>Easier fine control for design or aiming, but requires more hand movement.</p></div>
+              <div class="guide-option"><strong>Higher DPI · faster movement</strong><p>Faster across large screens, but small movements can feel too sensitive.</p></div>
+            </div>
+            <p class="guide-tip"><strong>Start with 1,600 DPI.</strong> Adjust to taste; macOS tracking speed also matters.</p>
+            <p class="reading" id="dpi-summary">Connect your mouse to see its sensitivity.</p>
+            <p id="dpi-levels" class="sr-only"></p>
+            <div id="friendly-controls" hidden>
+              <label class="field">Preset to edit <select id="friendly-mode"></select></label>
+              <select id="friendly-level" aria-label="Sensitivity" hidden></select>
+              <div class="choices dpi-choices" id="dpi-choices" role="group" aria-label="Choose sensitivity in DPI"></div>
+              <p class="save-row" id="dpi-selection" aria-live="polite"></p>
+            </div>
+          </section>
+
+          <section class="setting" aria-labelledby="polling">
+            <div class="setting-title">
+              <span class="tile wave" aria-hidden="true">∿</span>
+              <div><h3 id="polling">Polling rate</h3><p>How often your mouse reports movement to your Mac.</p></div>
+            </div>
+            <div class="setting-guide" aria-label="Choosing a polling rate">
+              <div class="guide-option"><strong>Lower Hz · fewer updates</strong><p>May reduce CPU work, but movement can feel less responsive.</p></div>
+              <div class="guide-option"><strong>Higher Hz · quicker updates</strong><p>Smoother, quicker updates, especially for gaming, but may use more CPU.</p></div>
+            </div>
+            <p class="guide-tip"><strong>Start with 500 Hz.</strong> 125–1,000 Hz means 8–1 ms between reports (nominal, not measured latency).</p>
+            <p class="reading" id="polling-summary">Connect your mouse to see its wired polling rate.</p>
+            <p class="subreading" id="polling-preset-summary">You can change wired preset 3 while it is inactive.</p>
+            <div id="polling-controls" hidden>
+              <p class="choice-caption">Wired preset 3 · saved when you finish.</p>
+              <div class="choices" role="group" aria-label="Wired polling rate for inactive preset 3">
+                <button id="polling-125" aria-pressed="false" disabled>125 Hz</button>
+                <button id="polling-250" aria-pressed="false" disabled>250 Hz</button>
+                <button id="polling-500" aria-pressed="false" disabled>500 Hz</button>
+                <button id="polling-1000" aria-pressed="false" disabled>1000 Hz</button>
+              </div>
+            </div>
+          </section>
+          <p class="scope-note"><span aria-hidden="true">i</span>Buttons and lighting are unavailable in v0.1.</p>
+        </div>
+
+        <div class="empty-panel" id="buttons" role="tabpanel" aria-labelledby="tab-buttons" hidden>
+          <h3>Button assignments</h3><p>MouseBridge v0.1 supports sensitivity and wired polling rate. Button assignments are unsupported.</p>
+        </div>
+        <div class="empty-panel" id="lighting" role="tabpanel" aria-labelledby="tab-lighting" hidden>
+          <h3>Lighting</h3><p>MouseBridge v0.1 supports sensitivity and wired polling rate. Lighting changes are unsupported.</p>
+        </div>
+        <div class="finish-panel" id="finish-panel" hidden>
+          <h3>Your settings</h3>
+          <p id="draft-summary" class="finish-summary" aria-live="polite"></p>
+          <p id="draft-status" class="subreading" aria-live="polite"></p>
+          <div class="finish-actions">
+            <button class="secondary" id="discard-draft" hidden>Discard changes</button>
+            <button class="primary" id="friendly-apply" disabled>Save &amp; Finish</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="settings-card finish-result" id="finish-result" aria-labelledby="finish-heading" hidden>
+        <span class="finish-symbol" aria-hidden="true"></span>
+        <h2 id="finish-heading" tabindex="-1">You're all set!</h2>
+        <p id="finish-detail" role="status" aria-live="polite"></p>
+        <p id="finish-summary" class="finish-summary"></p>
+        <button class="secondary" id="finish-edit">Edit settings again</button>
+      </section>
+
+      <section class="settings-card support-request" id="request-support" aria-labelledby="support-heading">
+        <div>
+          <h2 id="support-heading">Can't configure your mouse on a Mac?</h2>
+          <p>Tell me the brand and model. I'll look into adding support to MouseBridge.</p>
+        </div>
+        <a class="support-link" href="mailto:hkalbert71@gmail.com?subject=MouseBridge%20-%20Mouse%20support%20request">Request mouse support</a>
+        <p class="support-email"><a href="mailto:hkalbert71@gmail.com">hkalbert71@gmail.com</a></p>
+      </section>
+
+      <details class="help">
+        <summary>Connection help</summary>
+        <div>
+          <p>Use Chrome on macOS. Connect the A9 with a USB data cable and close the manufacturer's mouse utility. Select <strong>Connect mouse</strong>, choose the mouse in Chrome's device list, then confirm. Chrome may list it as <strong>USB Gaming Mouse</strong>.</p>
+          <p>Use <strong>Refresh settings</strong> to read a mouse you have already connected. If the mouse is missing from the list, check the cable and try the connection again.</p>
+          <p>For more background on polling rates, see <a href="https://www.logi.com/en-gb/discover/a/polling-rate-on-a-mouse" target="_blank" rel="noopener noreferrer">Logitech’s polling rate guide</a>. Suggested values are starting points, not requirements.</p>
+          <p>v0.1 supports the wired A9 model <code>00710107</code>, firmware <code>eb02</code>. You can edit inactive presets. Wired polling rate is editable only on inactive preset 3. Select Save &amp; Finish to write and verify your choices. Polling values are configured settings, not measurements of actual report timing.</p>
+        </div>
+      </details>
+      <details class="dev" id="developer-mode">
+        <summary>Developer mode</summary>
+        <div>
+          <p id="diagnostics">Connect a mouse to inspect its protocol data.</p>
+          <div id="controls" hidden>
+            <h3>Inactive preset DPI index</h3>
+            <div class="dev-fields">
+              <label class="field">Mode <select id="mode"></select></label>
+              <label class="field">DPI index <select id="level"></select></label>
+              <button id="apply" class="secondary" disabled>Stage DPI</button>
+            </div>
+          </div>
+        </div>
+      </details>
+    </main>
+
+    <footer>
+      <span>MouseBridge · v0.1</span>
+      <div><a href="https://github.com/hkalbertkim/MouseBridge">GitHub</a><a href="./LICENSE.txt">MIT license</a><a href="./LICENSE-UPSTREAM.txt">Upstream license</a></div>
+    </footer>
+  </div>
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

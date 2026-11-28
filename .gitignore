@@ -1,0 +1,14 @@
+research/drivers-page.html
+research/vendor-driver.download
+research/upstream/
+
+.build/
+
+research/extracted/
+
+.mousebridge-writer.lock/
+web/node_modules/
+web/dist/
+
+research/worker/
+artifacts/

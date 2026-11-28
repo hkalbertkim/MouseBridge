@@ -1,0 +1,5 @@
+import test from "node:test";import assert from "node:assert/strict";
+import {getIN9SystemKeyCode,in9VkToHidUsage,isIN9ModifierUsage} from "../dist/in9-key-codes.js";
+test("IN9 system-key fixtures match MIT upstream",()=>{for(const [input,output] of [[0,0],[0xe0,1],[0xa2,1],[0xe1,2],[0xa0,2],[0xe2,4],[0xe3,8],[0x5b,8],[0xe4,0x10],[0xe5,0x20],[0xe6,0x40],[0xe7,0x80],[0x5c,0x80],[4,4]])assert.equal(getIN9SystemKeyCode(input),output)});
+test("IN9 VK mapping covers upstream keyboard families",()=>{assert.equal(in9VkToHidUsage(0x41),4);assert.equal(in9VkToHidUsage(0x5a),0x1d);assert.equal(in9VkToHidUsage(0x30),0x27);assert.equal(in9VkToHidUsage(0x70),0x3a);assert.equal(in9VkToHidUsage(0x60),0x62);assert.equal(in9VkToHidUsage(0x26),0x52);assert.equal(in9VkToHidUsage(0xff),0)});
+test("IN9 key mapping rejects malformed codes",()=>{assert.equal(isIN9ModifierUsage(0xe0),true);assert.equal(isIN9ModifierUsage(0xdf),false);assert.throws(()=>getIN9SystemKeyCode(-1),/usage/);assert.throws(()=>in9VkToHidUsage(1.5),/virtual key/)});

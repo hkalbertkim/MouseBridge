@@ -1,0 +1,14 @@
+{
+  "name": "mousebridge-web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "sh build.sh",
+    "test": "npm run build && node --test test/*.test.mjs ../qa/a9-polling/*.test.mjs"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3",
+    "@types/w3c-web-hid": "1.0.6"
+  }
+}
