@@ -19,7 +19,7 @@ class OptionElement{constructor(text,value){this.text=text;this.value=value;}}
 class FakeDocument{
   constructor(){
     this.ids=new Map;
-    for(const id of ["preset-instruction","polling-caption","connection-kind","preset-overview","finish-panel","draft-summary","draft-status","discard-draft","settings-card","developer-mode","finish-result","finish-heading","finish-detail","finish-summary","finish-edit","connection-state","dpi-choices","dpi-selection","connect","status","reconnect","controls","mode","level","apply","friendly-controls","friendly-mode","friendly-level","friendly-apply","diagnostics","dpi-summary","dpi-levels","polling-summary","polling-preset-summary","polling-controls","polling-125","polling-250","polling-500","polling-1000","performance","buttons","lighting"])this.ids.set(id,new Element(id));
+    for(const id of ["saved-presets","review-heading","preset-instruction","polling-caption","connection-kind","preset-overview","finish-panel","draft-summary","draft-status","discard-draft","settings-card","developer-mode","finish-result","finish-heading","finish-detail","finish-summary","finish-edit","connection-state","dpi-choices","dpi-selection","connect","status","reconnect","controls","mode","level","apply","friendly-controls","friendly-mode","friendly-level","friendly-apply","diagnostics","dpi-summary","dpi-levels","polling-summary","polling-preset-summary","polling-controls","polling-125","polling-250","polling-500","polling-1000","performance","buttons","lighting"])this.ids.set(id,new Element(id));
     this.tabs=["performance","buttons","lighting"].map((panel,index)=>{const e=new Element("tab-"+panel);e.dataset.panel=panel;e.setAttribute("aria-selected",String(index===0));e.tabIndex=index===0?0:-1;return e;});
     this.ids.get("buttons").hidden=true;this.ids.get("lighting").hidden=true;
   }
@@ -172,7 +172,7 @@ test("DPI pills stage verified slots, track the selected preset, and save only o
   assert.deepEqual(pills.map(button=>button.textContent),
     ["800 DPI","1,600 DPI","2,400 DPI","3,200 DPI","4,800 DPI","12,800 DPI"]);
   assert.equal(ui.el("friendly-apply").disabled,false);
-  assert.equal(ui.el("friendly-apply").textContent,"Finish");
+  assert.equal(ui.el("friendly-apply").textContent,"Done");
   assert.equal(pills[1].getAttribute("aria-pressed"),"true");
   ui.el("friendly-mode").value="2";
   ui.el("friendly-mode").dispatchEvent(new Event("change"));
@@ -280,14 +280,14 @@ test("one Save & Finish stages several presets and polling, verifies each and fi
   assert.equal(ui.el("finish-result").hidden,true);
   assert.equal(ui.el("settings-card").hidden,false);
   assert.equal(ui.el("reconnect").hidden,false);
-  assert.equal(ui.el("friendly-apply").textContent,"Finish");
+  assert.equal(ui.el("friendly-apply").textContent,"Done");
 });
 
 test("discard and no-change Finish never send a setter",async()=>{
   const ui=setup();await click(ui.el("connect"));
   await click(ui.el("dpi-choices").children[4]);await click(ui.el("polling-500"));
   await click(ui.el("discard-draft"));
-  assert.equal(ui.el("friendly-apply").textContent,"Finish");
+  assert.equal(ui.el("friendly-apply").textContent,"Done");
   assert.equal(ui.el("reconnect").disabled,false);
   assert.equal(ui.el("polling-1000").getAttribute("aria-pressed"),"true");
   await click(ui.el("friendly-apply"));
@@ -382,31 +382,34 @@ test("returning staged choices to saved values cancels the draft without writing
   await click(ui.el("polling-500"));
   await click(ui.el("dpi-choices").children[1]);
   await click(ui.el("polling-1000"));
-  assert.equal(ui.el("friendly-apply").textContent,"Finish");
+  assert.equal(ui.el("friendly-apply").textContent,"Done");
   assert.equal(ui.el("discard-draft").hidden,true);
   assert.equal(ui.device.frames.filter(f=>f[2]===15||f[2]===240).length,0);
 });
 
 test("friendly guidance explains presets, trade-offs, suggested values and nominal intervals",()=>{
   const html=readFileSync(new URL("../index.html",import.meta.url),"utf8");
-  for(const text of ["Your mouse presets","saved profiles on your mouse","Lower DPI","Higher DPI","1,600 DPI","Lower Hz","Higher Hz","500 Hz","8–1 ms","nominal, not measured latency","inactive preset 3 only"]) assert.ok(html.includes(text),text);
+  for(const text of ["Presets on your mouse","saved profiles on your mouse","Lower DPI","Higher DPI","1,600 DPI","Lower Hz","Higher Hz","500 Hz","8–1 ms","nominal, not measured latency","inactive preset 3 only"]) assert.ok(html.includes(text),text);
 });
 
-test("preset overview shows real saved settings, active lock and unsaved changes separately",async()=>{
+test("preset overview stays read only while drafts appear only in review",async()=>{
   const ui=setup();await click(ui.el("connect"));
   const cards=ui.el("preset-overview").children;
   assert.equal(cards.length,4);
   assert.equal(cards[0].dataset.active,"true");
   assert.equal(cards[0].children[1].textContent,"2,400 DPI");
-  assert.equal(cards[0].children[3].textContent,"In use · locked");
+  assert.equal(cards[0].children[3].textContent,"Active");
+  assert.equal(ui.el("saved-presets").hidden,false);
   assert.equal(cards[1].children[1].textContent,"1,600 DPI");
   assert.match(ui.el("friendly-mode").children[0].text,/Preset 2 — 1,600 DPI/);
   await click(ui.el("dpi-choices").children[4]);await click(ui.el("polling-500"));
   const pending=ui.el("preset-overview").children;
   assert.equal(pending[1].children[1].textContent,"1,600 DPI");
-  assert.equal(pending[1].children[4].textContent,"Unsaved: 4,800 DPI");
+  assert.equal(pending[1].children.length,4);
+  assert.match(ui.el("draft-summary").textContent,/4,800 DPI \(was 1,600 DPI\)/);
   assert.equal(pending[2].children[2].textContent,"1,000 Hz · wired");
-  assert.equal(pending[2].children[4].textContent,"Unsaved: 500 Hz");
+  assert.equal(pending[2].children.length,4);
+  assert.match(ui.el("draft-summary").textContent,/500 Hz \(was 1,000 Hz\)/);
   assert.equal(ui.device.frames.filter(f=>f[2]===15||f[2]===240).length,0);
   await click(ui.el("discard-draft"));
   assert.equal(ui.el("preset-overview").children[1].children.length,4);
@@ -459,7 +462,7 @@ test("receiver UI identifies connection, limits DPI choices, and stages combined
   assert.deepEqual(ui.el("friendly-mode").children.map(x=>x.value),["2"]);
   assert.deepEqual(ui.el("dpi-choices").children.map(x=>x.textContent),["1,600 DPI","2,400 DPI"]);
   const cards=ui.el("preset-overview").children;
-  assert.equal(cards[1].children[3].textContent,"Saved · read only");
+  assert.equal(cards[1].children[3].textContent,"Saved");
   assert.match(cards[2].children[2].textContent,/2.4GHz/);
   await click(ui.el("dpi-choices").children[1]);await click(ui.el("polling-500"));
   assert.match(ui.el("draft-summary").textContent,/2.4GHz polling · Preset 3 — 500 Hz/);
@@ -489,4 +492,24 @@ test("receiver failure preserves verified-at-write reporting and stops",async()=
 test("Bluetooth device ID is rejected and multiple valid devices require explicit selection",async()=>{
  const d=new WirelessDevice;d.productId=0x26;const ui=setup(d);await receiverClick(ui,"connect");assert.equal(ui.el("friendly-controls").hidden,true);assert.equal(d.frames.length,0);
  const both=setup();both.hid.devices.push(new WirelessDevice);await click(both.el("connect"));assert.equal(both.el("connection-state").textContent,"Check selection");assert.equal(both.device.frames.length,0);
+});
+
+
+test("commit accent is reserved for unsaved changes and cleared on discard and completion",async()=>{
+  const ui=setup();await click(ui.el("connect"));
+  assert.equal(ui.el("friendly-apply").dataset.pending,"false");
+  assert.equal(ui.el("review-heading").textContent,"Review settings");
+  await click(ui.el("dpi-choices").children[4]);
+  assert.equal(ui.el("friendly-apply").dataset.pending,"true");
+  assert.equal(ui.el("review-heading").textContent,"Review changes");
+  assert.match(ui.el("draft-status").textContent,/aren’t saved yet/);
+  assert.equal(ui.device.frames.filter(f=>f[2]===15||f[2]===240).length,0);
+  await click(ui.el("discard-draft"));
+  assert.equal(ui.el("friendly-apply").dataset.pending,"false");
+  assert.equal(ui.el("friendly-apply").textContent,"Done");
+  await click(ui.el("friendly-apply"));
+  assert.equal(ui.el("saved-presets").hidden,true);
+  assert.equal(ui.el("finish-panel").hidden,true);
+  assert.equal(ui.el("finish-result").dataset.outcome,"success");
+  assert.equal(ui.device.frames.filter(f=>f[2]===15||f[2]===240).length,0);
 });

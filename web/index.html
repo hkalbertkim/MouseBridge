@@ -60,8 +60,19 @@
         </section>
       </div>
 
+      <section class="saved-presets" id="saved-presets" aria-labelledby="preset-heading" hidden>
+        <div class="saved-heading">
+          <h2 id="preset-heading">Presets on your mouse</h2>
+          <span class="readonly-label">Read only</span>
+        </div>
+        <p class="subreading">Four saved profiles on your mouse.</p>
+        <div id="preset-overview" class="preset-overview" role="list" aria-label="Saved mouse presets" hidden></div>
+        <p class="guide-tip">To activate another preset, switch it on your mouse, then refresh.</p>
+      </section>
+
       <section class="settings-card" id="settings-card" aria-labelledby="settings">
-        <h2 id="settings" class="sr-only">Mouse settings</h2>
+        <h2 id="settings" class="editor-heading">Adjust settings</h2>
+        <p id="preset-instruction" class="editor-note">Only inactive presets can be edited. Polling: inactive preset 3 only.</p>
         <nav class="tabs" aria-label="Settings categories" role="tablist">
           <button class="tab" id="tab-performance" role="tab" data-panel="performance" aria-controls="performance" aria-selected="true" aria-pressed="true" tabindex="0">Performance</button>
           <button class="tab" id="tab-buttons" role="tab" data-panel="buttons" aria-controls="buttons" aria-selected="false" aria-pressed="false" tabindex="-1">Buttons <small>Unsupported</small></button>
@@ -69,29 +80,20 @@
         </nav>
 
         <div id="performance" role="tabpanel" aria-labelledby="tab-performance">
-          <section class="setting preset-guide" aria-labelledby="preset-heading">
-            <div class="setting-title">
-              <span class="tile" aria-hidden="true"><i class="sliders-shape"></i></span>
-              <div><h3 id="preset-heading">Your mouse presets</h3><p>Four saved profiles on your mouse.</p></div>
-            </div>
-            <p class="guide-intro">Use a preset for work, gaming or precise editing.</p>
-            <div id="preset-overview" class="preset-overview" aria-label="Saved mouse presets" hidden></div>
-            <p id="preset-instruction" class="guide-tip">Only inactive presets can be edited. Switch presets on the mouse, then refresh. Polling: inactive preset 3 only.</p>
-          </section>
           <section class="setting" aria-labelledby="sensitivity">
             <div class="setting-title">
               <span class="tile" aria-hidden="true"><i class="target-shape"></i></span>
               <div><h3 id="sensitivity">Sensitivity (DPI)</h3><p>How far the cursor moves when you move your mouse.</p></div>
             </div>
             <div class="setting-guide" aria-label="Choosing a sensitivity">
-              <div class="guide-option"><strong>Lower DPI · more control</strong><p>Easier fine control for design or aiming, but requires more hand movement.</p></div>
-              <div class="guide-option"><strong>Higher DPI · faster movement</strong><p>Faster across large screens, but small movements can feel too sensitive.</p></div>
+              <div class="guide-option"><strong>Lower DPI · more control</strong><p>More precise movement; requires more hand movement.</p></div>
+              <div class="guide-option"><strong>Higher DPI · faster movement</strong><p>Faster across large screens; less fine control.</p></div>
             </div>
             <p class="guide-tip"><strong>Start with 1,600 DPI.</strong> Adjust to taste; macOS tracking speed also matters.</p>
             <p class="reading" id="dpi-summary">Connect your mouse to see its sensitivity.</p>
             <p id="dpi-levels" class="sr-only"></p>
             <div id="friendly-controls" hidden>
-              <label class="field">Preset to edit <select id="friendly-mode"></select></label>
+              <label class="field">Edit sensitivity for <select id="friendly-mode"></select></label>
               <select id="friendly-level" aria-label="Sensitivity" hidden></select>
               <div class="choices dpi-choices" id="dpi-choices" role="group" aria-label="Choose sensitivity in DPI"></div>
               <p class="save-row" id="dpi-selection" aria-live="polite"></p>
@@ -104,14 +106,14 @@
               <div><h3 id="polling">Polling rate</h3><p>How often your mouse reports movement to your Mac.</p></div>
             </div>
             <div class="setting-guide" aria-label="Choosing a polling rate">
-              <div class="guide-option"><strong>Lower Hz · fewer updates</strong><p>May reduce CPU work, but movement can feel less responsive.</p></div>
-              <div class="guide-option"><strong>Higher Hz · quicker updates</strong><p>Smoother, quicker updates, especially for gaming, but may use more CPU.</p></div>
+              <div class="guide-option"><strong>Lower Hz · fewer updates</strong><p>Less CPU work; may feel less responsive.</p></div>
+              <div class="guide-option"><strong>Higher Hz · quicker updates</strong><p>Quicker updates; may use more CPU.</p></div>
             </div>
             <p class="guide-tip"><strong>Start with 500 Hz.</strong> 125–1,000 Hz means 8–1 ms between reports (nominal, not measured latency).</p>
             <p class="reading" id="polling-summary">Connect your mouse to see its polling rate.</p>
             <p class="subreading" id="polling-preset-summary">You can change preset 3 while it is inactive.</p>
             <div id="polling-controls" hidden>
-              <p class="choice-caption" id="polling-caption">Preset 3 · saved when you finish.</p>
+              <p class="choice-caption" id="polling-caption">Edit polling for Preset 3.</p>
               <div class="choices" role="group" aria-label="Polling rate for inactive preset 3">
                 <button id="polling-125" aria-pressed="false" disabled>125 Hz</button>
                 <button id="polling-250" aria-pressed="false" disabled>250 Hz</button>
@@ -129,14 +131,15 @@
         <div class="empty-panel" id="lighting" role="tabpanel" aria-labelledby="tab-lighting" hidden>
           <h3>Lighting</h3><p>MouseBridge v0.1 supports sensitivity and polling rate. Lighting changes are unsupported.</p>
         </div>
-        <div class="finish-panel" id="finish-panel" hidden>
-          <h3>Your settings</h3>
-          <p id="draft-summary" class="finish-summary" aria-live="polite"></p>
-          <p id="draft-status" class="subreading" aria-live="polite"></p>
-          <div class="finish-actions">
-            <button class="secondary" id="discard-draft" hidden>Discard changes</button>
-            <button class="primary" id="friendly-apply" disabled>Save &amp; Finish</button>
-          </div>
+      </section>
+
+      <section class="finish-panel" id="finish-panel" aria-labelledby="review-heading" hidden>
+        <h2 id="review-heading">Review settings</h2>
+        <p id="draft-summary" class="finish-summary" aria-live="polite"></p>
+        <p id="draft-status" class="subreading" aria-live="polite"></p>
+        <div class="finish-actions">
+          <button class="secondary" id="discard-draft" hidden>Discard changes</button>
+          <button class="primary" id="friendly-apply" data-pending="false" disabled>Done</button>
         </div>
       </section>
 

@@ -34,6 +34,8 @@ export function initializeMouseBridge(doc: Document = document, nav: Navigator =
   const presetInstruction = doc.getElementById("preset-instruction")!;
   const pollingCaption = doc.getElementById("polling-caption")!;
   const connectionKind = doc.getElementById("connection-kind")!;
+  const savedPresets = doc.getElementById("saved-presets")!;
+  const reviewHeading = doc.getElementById("review-heading")!;
   const presetOverview = doc.getElementById("preset-overview")!;
   const dpiSummary = doc.getElementById("dpi-summary")!;
   const dpiLevels = doc.getElementById("dpi-levels")!;
@@ -68,17 +70,20 @@ export function initializeMouseBridge(doc: Document = document, nav: Navigator =
   function describeDpi(preset: number, slot: number) { return "Sensitivity · Preset " + (preset + 1) + " — " + dpiLabels[slot - 1]; }
   function describePolling(index: ProvenPollingIndex) { return (isReceiver() ? "2.4GHz polling" : "Wired polling") + " · Preset 3 — " + pollingButtons[index]!.hz.toLocaleString("en-US") + " Hz"; }
   function draftLines() {
-    return [...pendingDpi.entries()].sort(([a], [b]) => a - b).map(([preset, slot]) => describeDpi(preset, slot))
-      .concat(pendingPolling === undefined ? [] : [describePolling(pendingPolling)]);
+    return [...pendingDpi.entries()].sort(([a], [b]) => a - b).map(([preset, slot]) =>
+      describeDpi(preset, slot) + (current ? " (was " + dpiLabels[current.indices[preset]! - 1] + ")" : ""))
+      .concat(pendingPolling === undefined ? [] : [describePolling(pendingPolling) +
+        (current ? " (was " + pollingHz(current)[2]!.toLocaleString("en-US") + " Hz)" : "")]);
   }
   function renderPresetOverview() {
-    presetOverview.hidden = !current;
+    savedPresets.hidden = presetOverview.hidden = !current || completed;
     if (!current) { presetOverview.replaceChildren(); return; }
     const snapshot = current;
     const rates = pollingHz(snapshot);
     presetOverview.replaceChildren(...snapshot.indices.map((slot, index) => {
       const item = doc.createElement("div");
       item.className = "preset-item";
+      item.setAttribute("role", "listitem");
       item.dataset.active = String(index === snapshot.activeMode);
       const title = doc.createElement("strong");
       title.textContent = "Preset " + (index + 1);
@@ -87,29 +92,20 @@ export function initializeMouseBridge(doc: Document = document, nav: Navigator =
       const hz = doc.createElement("span");
       hz.textContent = rates[index]!.toLocaleString("en-US") + " Hz · " + bankLabel();
       const state = doc.createElement("small");
-      state.textContent = index === snapshot.activeMode ? "In use · locked" : canEditDpi(snapshot,index) ? "Saved · DPI editable" : "Saved · read only";
+      state.textContent = index === snapshot.activeMode ? "Active" : "Saved";
       item.replaceChildren(title, dpi, hz, state);
-      const changedDpi = pendingDpi.get(index);
-      const changedHz = index === 2 ? pendingPolling : undefined;
-      if (changedDpi !== undefined || changedHz !== undefined) {
-        const draft = doc.createElement("small");
-        draft.className = "preset-draft";
-        const values = [];
-        if (changedDpi !== undefined) values.push(dpiLabels[changedDpi - 1]);
-        if (changedHz !== undefined) values.push(pollingButtons[changedHz]!.hz.toLocaleString("en-US") + " Hz");
-        draft.textContent = "Unsaved: " + values.join(" · ");
-        item.replaceChildren(title, dpi, hz, state, draft);
-      }
       return item;
     }));
   }
   function renderDraft() {
     renderPresetOverview();
-    finishPanel.hidden = !current;
+    finishPanel.hidden = !current || completed;
     const lines = draftLines();
+    reviewHeading.textContent = lines.length ? "Review changes" : "Review settings";
     draftSummary.textContent = lines.length ? lines.join("\n") : "No changes selected.";
-    draftStatus.textContent = busy ? "Checking your mouse. Keep it connected." : lines.length ? "Unsaved changes. Select Save & Finish to save, or Discard changes to refresh." : "Your current settings are ready. Finish when you are done.";
-    friendlyApply.textContent = lines.length ? "Save & Finish" : "Finish";
+    draftStatus.textContent = busy ? "Checking your mouse. Keep it connected." : lines.length ? "Changes aren’t saved yet." : "No changes to save. Select Done to verify your current settings.";
+    friendlyApply.textContent = lines.length ? "Save & Finish" : "Done";
+    friendlyApply.dataset.pending = String(lines.length > 0);
     discardDraft.hidden = !lines.length;
     discardDraft.disabled = busy;
     friendlyApply.disabled = busy || !current || completed;
@@ -122,7 +118,7 @@ export function initializeMouseBridge(doc: Document = document, nav: Navigator =
     finishDetail.textContent = detail;
     finishSummary.textContent = lines.join("\n");
     finishEdit.textContent = success ? "Edit settings again" : "Refresh & review";
-    settingsCard.hidden = developerMode.hidden = true;
+    settingsCard.hidden = developerMode.hidden = savedPresets.hidden = finishPanel.hidden = true;
     finishResult.hidden = false;
     connect.hidden = refresh.hidden = true;
     finishHeading.focus();
@@ -180,7 +176,7 @@ export function initializeMouseBridge(doc: Document = document, nav: Navigator =
     dpiLevels.textContent = "";
     pollingSummary.textContent = "Connect your mouse to see its polling rate.";
     presetInstruction.textContent = "Only inactive presets can be edited. Polling: inactive preset 3 only.";
-    pollingCaption.textContent = "Preset 3 · saved when you finish.";
+    pollingCaption.textContent = "Edit polling for Preset 3.";
     connectionKind.textContent = "";
     pollingPresetSummary.textContent = "";
     for (const {button} of pollingButtons) button.setAttribute("aria-pressed", "false");
@@ -250,8 +246,8 @@ export function initializeMouseBridge(doc: Document = document, nav: Navigator =
     diagnostics.textContent += " · Wired polling indices " + polling.wiredIndices.join(", ") +
       " · Radio polling indices " + polling.radioIndices.join(", ");
     connectionKind.textContent = isReceiver() ? "2.4GHz receiver" : "USB cable";
-    presetInstruction.textContent = isReceiver() ? "Wireless DPI: inactive preset 3, 1,600 or 2,400 DPI. Use USB for other DPI settings." : "Only inactive presets can be edited. Switch presets on the mouse, then refresh. Wired polling: inactive preset 3 only.";
-    pollingCaption.textContent = (isReceiver() ? "2.4GHz" : "Wired") + " preset 3 · saved when you finish.";
+    presetInstruction.textContent = isReceiver() ? "Wireless DPI: inactive preset 3, 1,600 or 2,400 DPI. Use USB for other DPI settings." : "Only inactive presets can be edited. Wired polling: inactive preset 3 only.";
+    pollingCaption.textContent = "Edit " + (isReceiver() ? "2.4GHz" : "wired") + " polling for Preset 3.";
     pollingSummary.textContent = "In use · Preset " + (snapshot.activeMode + 1) + " — " + pollingHz(snapshot)[snapshot.activeMode] + " Hz · " + bankLabel();
     pollingPresetSummary.textContent = "Preset 3 is set to " + pollingHz(snapshot)[2] + " Hz." +
       (snapshot.activeMode === 2 ? " Switch to another preset on your mouse to edit this one." : "");
