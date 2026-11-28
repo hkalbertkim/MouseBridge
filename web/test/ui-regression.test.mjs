@@ -19,7 +19,7 @@ class OptionElement{constructor(text,value){this.text=text;this.value=value;}}
 class FakeDocument{
   constructor(){
     this.ids=new Map;
-    for(const id of ["preset-overview","finish-panel","draft-summary","draft-status","discard-draft","settings-card","developer-mode","finish-result","finish-heading","finish-detail","finish-summary","finish-edit","connection-state","dpi-choices","dpi-selection","connect","status","reconnect","controls","mode","level","apply","friendly-controls","friendly-mode","friendly-level","friendly-apply","diagnostics","dpi-summary","dpi-levels","polling-summary","polling-preset-summary","polling-controls","polling-125","polling-250","polling-500","polling-1000","performance","buttons","lighting"])this.ids.set(id,new Element(id));
+    for(const id of ["preset-instruction","polling-caption","connection-kind","preset-overview","finish-panel","draft-summary","draft-status","discard-draft","settings-card","developer-mode","finish-result","finish-heading","finish-detail","finish-summary","finish-edit","connection-state","dpi-choices","dpi-selection","connect","status","reconnect","controls","mode","level","apply","friendly-controls","friendly-mode","friendly-level","friendly-apply","diagnostics","dpi-summary","dpi-levels","polling-summary","polling-preset-summary","polling-controls","polling-125","polling-250","polling-500","polling-1000","performance","buttons","lighting"])this.ids.set(id,new Element(id));
     this.tabs=["performance","buttons","lighting"].map((panel,index)=>{const e=new Element("tab-"+panel);e.dataset.panel=panel;e.setAttribute("aria-selected",String(index===0));e.tabIndex=index===0?0:-1;return e;});
     this.ids.get("buttons").hidden=true;this.ids.get("lighting").hidden=true;
   }
@@ -381,7 +381,7 @@ test("returning staged choices to saved values cancels the draft without writing
 
 test("friendly guidance explains presets, trade-offs, suggested values and nominal intervals",()=>{
   const html=readFileSync(new URL("../index.html",import.meta.url),"utf8");
-  for(const text of ["Your mouse presets","editable profiles saved on your mouse","Lower DPI","Higher DPI","1,600 DPI","Lower Hz","Higher Hz","500 Hz","8–1 ms","nominal, not measured latency","inactive preset 3 only"]) assert.ok(html.includes(text),text);
+  for(const text of ["Your mouse presets","saved profiles on your mouse","Lower DPI","Higher DPI","1,600 DPI","Lower Hz","Higher Hz","500 Hz","8–1 ms","nominal, not measured latency","inactive preset 3 only"]) assert.ok(html.includes(text),text);
 });
 
 test("preset overview shows real saved settings, active lock and unsaved changes separately",async()=>{
@@ -409,8 +409,76 @@ test("preset overview shows real saved settings, active lock and unsaved changes
 
 test("public page identifies the supported model and offers a voluntary contact for additional models",()=>{
   const html=readFileSync(new URL("../index.html",import.meta.url),"utf8");
-  assert.match(html,/INPHIC A9 Explorer V2 · USB cable · Chrome on macOS/);
+  assert.match(html,/INPHIC A9 Explorer V2 · USB cable or 2.4GHz receiver · Chrome on macOS/);
   assert.match(html,/id="request-support"/);
   assert.match(html,/mailto:hkalbert71@gmail\.com/);
   assert.match(html,/look into adding support/);
+});
+
+class WirelessDevice extends Device {
+  productId=0x27;
+  receiverModel=Uint8Array.from(model);
+  paired=Uint8Array.from(model);
+  constructor(){
+    super();this.settings[3]=0xf4;this.settings[4]=0xf6;this.settings[5]=0xf2;
+    this.collections[0].outputReports[0].items[0].reportCount=15;
+    this.receiverModel.set([0x01,0x66,0,4,9,2],13);
+    this.paired.fill(0);this.paired[0]=0x2d;this.paired.set([0x71,0x00,0x07,0x01,4,2],7);
+  }
+  async sendReport(id,frame){
+    assert.equal(id,14);assert.equal(frame.length,15);this.frames.push([...frame]);
+    const cmd=frame[0];let data;
+    if(cmd===0x21)data=this.receiverModel.slice();
+    else if(cmd===0x20)data=new Uint8Array(31);
+    else if(cmd===0x2d)data=this.paired.slice();
+    else if(cmd===0x61)data=this.model.slice();
+    else if(cmd===0x62)data=this.dpiInfo.slice();
+    else if(cmd===0x63)data=this.dpis.slice();
+    else if(cmd===0x60){
+      if(frame[2]===15&&!this.ignoreWrite)for(let i=0;i<4;i++)this.settings[i+3]=(this.settings[i+3]&248)|frame[i+3];
+      if(frame[2]===240&&!this.ignoreWrite){for(let i=0;i<4;i++)this.settings[i+3]=(this.settings[i+3]&15)|frame[i+3];if(this.pollingMismatch)this.settings[10]^=1;}
+      data=this.settings.slice();
+    }else throw Error("Unexpected RF command");
+    data[0]=cmd;
+    const event=new Event("inputreport");Object.assign(event,{reportId:14,data:new DataView(data.buffer)});this.dispatchEvent(event);
+  }
+}
+
+test("receiver UI identifies connection, limits DPI choices, and stages combined settings",async()=>{
+  const ui=setup(new WirelessDevice);await click(ui.el("connect"));
+  assert.equal(ui.el("connection-state").textContent,"Connected");
+  assert.equal(ui.el("connection-kind").textContent,"2.4GHz receiver");
+  assert.deepEqual(ui.el("friendly-mode").children.map(x=>x.value),["2"]);
+  assert.deepEqual(ui.el("dpi-choices").children.map(x=>x.textContent),["1,600 DPI","2,400 DPI"]);
+  const cards=ui.el("preset-overview").children;
+  assert.equal(cards[1].children[3].textContent,"Saved · read only");
+  assert.match(cards[2].children[2].textContent,/2.4GHz/);
+  await click(ui.el("dpi-choices").children[1]);await click(ui.el("polling-500"));
+  assert.match(ui.el("draft-summary").textContent,/2.4GHz polling · Preset 3 — 500 Hz/);
+  assert.equal(ui.device.frames.filter(f=>f[0]===0x60&&f[2]!==0).length,0);
+  await click(ui.el("friendly-apply"));
+  assert.equal(ui.el("finish-result").dataset.outcome,"success");
+  assert.deepEqual(ui.device.frames.filter(f=>f[0]===0x60&&f[2]!==0).map(f=>f.slice(2,7)),[[15,4,6,3,2],[240,240,240,224,240]]);
+  assert.equal(ui.device.settings[5],0xe3);
+  assert.equal(ui.device.opened,false);
+});
+test("receiver preset 3 active locks both editors; no-change Finish remains read-only",async()=>{
+ const d=new WirelessDevice;d.settings[1]=2;const ui=setup(d);await click(ui.el("connect"));
+ assert.equal(ui.el("friendly-controls").hidden,true);assert.equal(ui.el("controls").hidden,true);assert.equal(ui.el("polling-controls").hidden,true);
+ await click(ui.el("friendly-apply"));assert.equal(ui.el("finish-result").dataset.outcome,"success");
+ assert.equal(d.frames.filter(f=>f[0]===0x60&&f[2]!==0).length,0);
+});
+test("receiver preset 3 unverified saved DPI cannot be edited; polling still available",async()=>{
+ const d=new WirelessDevice;d.settings[5]=0xf6;const ui=setup(d);await click(ui.el("connect"));
+ assert.equal(ui.el("friendly-controls").hidden,true);assert.equal(ui.el("polling-controls").hidden,false);
+});
+test("receiver failure preserves verified-at-write reporting and stops",async()=>{
+ const d=new WirelessDevice;d.pollingMismatch=true;const ui=setup(d);await click(ui.el("connect"));
+ await click(ui.el("dpi-choices").children[1]);await click(ui.el("polling-250"));await click(ui.el("friendly-apply"));
+ assert.equal(ui.el("finish-result").dataset.outcome,"error");assert.match(ui.el("finish-summary").textContent,/Verified at write: Sensitivity/);assert.match(ui.el("finish-summary").textContent,/Not confirmed: 2.4GHz polling/);
+ assert.equal(d.frames.filter(f=>f[0]===0x60&&f[2]!==0).length,2);
+});
+test("Bluetooth device ID is rejected and multiple valid devices require explicit selection",async()=>{
+ const d=new WirelessDevice;d.productId=0x26;const ui=setup(d);await click(ui.el("connect"));assert.equal(ui.el("friendly-controls").hidden,true);assert.equal(d.frames.length,0);
+ const both=setup();both.hid.devices.push(new WirelessDevice);await click(both.el("connect"));assert.equal(both.el("connection-state").textContent,"Check selection");assert.equal(both.device.frames.length,0);
 });

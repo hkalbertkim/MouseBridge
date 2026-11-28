@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#eef4ff">
-  <meta name="description" content="Connect a wired INPHIC A9 to your Mac and adjust sensitivity and polling rate in Chrome.">
+  <meta name="description" content="Connect an INPHIC A9 by USB cable or 2.4GHz receiver and adjust supported settings in Chrome on macOS.">
   <title>MouseBridge — Mouse settings</title>
   <link rel="icon" href="./assets/icon.png" type="image/png">
   <link rel="stylesheet" href="./style.css">
@@ -25,14 +25,14 @@
         <img class="hero-art" src="./assets/hero.webp" width="484" height="360" alt="">
       </section>
 
-      <p class="compatibility-note"><strong>Supported mouse:</strong> INPHIC A9 Explorer V2 · USB cable · Chrome on macOS. <a href="#request-support">Request another model</a></p>
+      <p class="compatibility-note"><strong>Supported mouse:</strong> INPHIC A9 Explorer V2 · USB cable or 2.4GHz receiver · Chrome on macOS. <a href="#request-support">Request another model</a></p>
 
       <div class="setup">
         <ol class="steps" aria-label="Getting started">
           <li>
             <span class="step-no" aria-hidden="true">1</span>
             <span class="tile" aria-hidden="true"><i class="mouse-shape"></i></span>
-            <div><strong>Plug in your mouse</strong><p>Use a USB data cable to connect it to your Mac.</p></div>
+            <div><strong>Connect your mouse</strong><p>Use a USB data cable or the 2.4GHz receiver. Bluetooth settings are not supported.</p></div>
           </li>
           <li>
             <span class="step-no" aria-hidden="true">2</span>
@@ -50,6 +50,7 @@
           <img class="device-art" src="./assets/device.webp" width="178" height="121" alt="">
           <div class="device-copy">
             <div class="device-title"><h2 id="device">INPHIC A9</h2><span id="connection-state" class="state">Checking browser</span></div>
+            <p id="connection-kind" class="subreading"></p>
             <p id="status" role="status" aria-live="polite">Checking browser support…</p>
           </div>
           <div class="device-actions">
@@ -71,11 +72,11 @@
           <section class="setting preset-guide" aria-labelledby="preset-heading">
             <div class="setting-title">
               <span class="tile" aria-hidden="true"><i class="sliders-shape"></i></span>
-              <div><h3 id="preset-heading">Your mouse presets</h3><p>Four editable profiles saved on your mouse.</p></div>
+              <div><h3 id="preset-heading">Your mouse presets</h3><p>Four saved profiles on your mouse.</p></div>
             </div>
             <p class="guide-intro">Use a preset for work, gaming or precise editing.</p>
             <div id="preset-overview" class="preset-overview" aria-label="Saved mouse presets" hidden></div>
-            <p id="preset-instruction" class="guide-tip">Only inactive presets can be edited. Switch presets on the mouse, then refresh. Wired polling: inactive preset 3 only.</p>
+            <p id="preset-instruction" class="guide-tip">Only inactive presets can be edited. Switch presets on the mouse, then refresh. Polling: inactive preset 3 only.</p>
           </section>
           <section class="setting" aria-labelledby="sensitivity">
             <div class="setting-title">
@@ -107,11 +108,11 @@
               <div class="guide-option"><strong>Higher Hz · quicker updates</strong><p>Smoother, quicker updates, especially for gaming, but may use more CPU.</p></div>
             </div>
             <p class="guide-tip"><strong>Start with 500 Hz.</strong> 125–1,000 Hz means 8–1 ms between reports (nominal, not measured latency).</p>
-            <p class="reading" id="polling-summary">Connect your mouse to see its wired polling rate.</p>
-            <p class="subreading" id="polling-preset-summary">You can change wired preset 3 while it is inactive.</p>
+            <p class="reading" id="polling-summary">Connect your mouse to see its polling rate.</p>
+            <p class="subreading" id="polling-preset-summary">You can change preset 3 while it is inactive.</p>
             <div id="polling-controls" hidden>
-              <p class="choice-caption">Wired preset 3 · saved when you finish.</p>
-              <div class="choices" role="group" aria-label="Wired polling rate for inactive preset 3">
+              <p class="choice-caption" id="polling-caption">Preset 3 · saved when you finish.</p>
+              <div class="choices" role="group" aria-label="Polling rate for inactive preset 3">
                 <button id="polling-125" aria-pressed="false" disabled>125 Hz</button>
                 <button id="polling-250" aria-pressed="false" disabled>250 Hz</button>
                 <button id="polling-500" aria-pressed="false" disabled>500 Hz</button>
@@ -123,10 +124,10 @@
         </div>
 
         <div class="empty-panel" id="buttons" role="tabpanel" aria-labelledby="tab-buttons" hidden>
-          <h3>Button assignments</h3><p>MouseBridge v0.1 supports sensitivity and wired polling rate. Button assignments are unsupported.</p>
+          <h3>Button assignments</h3><p>MouseBridge v0.1 supports sensitivity and polling rate. Button assignments are unsupported.</p>
         </div>
         <div class="empty-panel" id="lighting" role="tabpanel" aria-labelledby="tab-lighting" hidden>
-          <h3>Lighting</h3><p>MouseBridge v0.1 supports sensitivity and wired polling rate. Lighting changes are unsupported.</p>
+          <h3>Lighting</h3><p>MouseBridge v0.1 supports sensitivity and polling rate. Lighting changes are unsupported.</p>
         </div>
         <div class="finish-panel" id="finish-panel" hidden>
           <h3>Your settings</h3>
@@ -159,10 +160,10 @@
       <details class="help">
         <summary>Connection help</summary>
         <div>
-          <p>Use Chrome on macOS. Connect the A9 with a USB data cable and close the manufacturer's mouse utility. Select <strong>Connect mouse</strong>, choose the mouse in Chrome's device list, then confirm. Chrome may list it as <strong>USB Gaming Mouse</strong>.</p>
-          <p>Use <strong>Refresh settings</strong> to read a mouse you have already connected. If the mouse is missing from the list, check the cable and try the connection again.</p>
+          <p>Use Chrome on macOS. Connect the A9 with a USB data cable or its 2.4GHz receiver. Close the manufacturer's mouse utility. Select <strong>Connect mouse</strong>, choose the mouse in Chrome's device list, then confirm. Chrome may list it as <strong>USB Gaming Mouse</strong> or <strong>2.4G Wireless Receiver</strong>.</p>
+          <p>Use <strong>Refresh settings</strong> to read a mouse you have already connected. If the mouse is missing from the list, check the cable or receiver, wake the mouse, and try again.</p>
           <p>For more background on polling rates, see <a href="https://www.logi.com/en-gb/discover/a/polling-rate-on-a-mouse" target="_blank" rel="noopener noreferrer">Logitech’s polling rate guide</a>. Suggested values are starting points, not requirements.</p>
-          <p>v0.1 supports the wired A9 model <code>00710107</code>, firmware <code>eb02</code>. You can edit inactive presets. Wired polling rate is editable only on inactive preset 3. Select Save &amp; Finish to write and verify your choices. Polling values are configured settings, not measurements of actual report timing.</p>
+          <p>Supports A9 model <code>00710107</code>, firmware <code>eb02</code>. USB: inactive DPI presets. 2.4GHz: inactive preset 3 at 1,600 or 2,400 DPI; receiver model <code>01660004</code>, firmware <code>0902</code>. Polling: inactive preset 3 only. Bluetooth settings are unsupported. Select Save &amp; Finish to write and verify your choices. Polling values are configured settings, not measurements of actual report timing.</p>
         </div>
       </details>
       <details class="dev" id="developer-mode">
