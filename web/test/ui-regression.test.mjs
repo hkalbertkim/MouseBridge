@@ -495,7 +495,7 @@ test("Bluetooth device ID is rejected and multiple valid devices require explici
 });
 
 
-test("commit accent is reserved for unsaved changes and cleared on discard and completion",async()=>{
+test("final action labels distinguish pending changes and reset on discard and completion",async()=>{
   const ui=setup();await click(ui.el("connect"));
   assert.equal(ui.el("friendly-apply").dataset.pending,"false");
   assert.equal(ui.el("review-heading").textContent,"Review settings");
@@ -512,4 +512,11 @@ test("commit accent is reserved for unsaved changes and cleared on discard and c
   assert.equal(ui.el("finish-panel").hidden,true);
   assert.equal(ui.el("finish-result").dataset.outcome,"success");
   assert.equal(ui.device.frames.filter(f=>f[2]===15||f[2]===240).length,0);
+});
+
+test("the orange final-action color applies to both Done and Save & Finish",()=>{
+  const css=readFileSync(new URL("../style.css",import.meta.url),"utf8");
+  assert.match(css,/--commit: #f59e0b;/);
+  assert.match(css,/#friendly-apply\s*\{[^}]*background: var\(--commit\)/);
+  assert.match(css,/#friendly-apply:hover:enabled\s*\{[^}]*background: var\(--commit-hover\)/);
 });

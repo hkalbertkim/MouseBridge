@@ -204,8 +204,8 @@ a { color: #2a547e; text-underline-offset: 3px; }
 .saved-presets .guide-tip { margin-top: 8px; font-size: .82rem; }
 .editor-heading { margin: 4px 4px 0; font-size: 1.2rem; }
 .editor-note { margin: 5px 4px 18px; font-size: .87rem; color: var(--muted); }
-#friendly-apply[data-pending=true] { background: var(--commit); border-color: #b66d04; color: var(--commit-ink); }
-#friendly-apply[data-pending=true]:hover:enabled { background: var(--commit-hover); }
+#friendly-apply { background: var(--commit); border-color: #b66d04; color: var(--commit-ink); }
+#friendly-apply:hover:enabled { background: var(--commit-hover); }
 .finish-panel { background: #f7faff; }
 .finish-panel h2 { font-size: 1.22rem; }
 .finish-panel:has(#friendly-apply[data-pending=true]) { border-color: #c1cfe1; }
