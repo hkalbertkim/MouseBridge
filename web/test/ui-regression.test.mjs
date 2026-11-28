@@ -19,7 +19,7 @@ class OptionElement{constructor(text,value){this.text=text;this.value=value;}}
 class FakeDocument{
   constructor(){
     this.ids=new Map;
-    for(const id of ["saved-presets","review-heading","preset-instruction","polling-caption","connection-kind","preset-overview","finish-panel","draft-summary","draft-status","discard-draft","settings-card","developer-mode","finish-result","finish-heading","finish-detail","finish-summary","finish-edit","connection-state","dpi-choices","dpi-selection","connect","status","reconnect","controls","mode","level","apply","friendly-controls","friendly-mode","friendly-level","friendly-apply","diagnostics","dpi-summary","dpi-levels","polling-summary","polling-preset-summary","polling-controls","polling-125","polling-250","polling-500","polling-1000","performance","buttons","lighting"])this.ids.set(id,new Element(id));
+    for(const id of ["activation-panel","active-preset","activate-preset","activation-status","physical-preset-tip","saved-presets","review-heading","preset-instruction","polling-caption","connection-kind","preset-overview","finish-panel","draft-summary","draft-status","discard-draft","settings-card","developer-mode","finish-result","finish-heading","finish-detail","finish-summary","finish-edit","connection-state","dpi-choices","dpi-selection","connect","status","reconnect","controls","mode","level","apply","friendly-controls","friendly-mode","friendly-level","friendly-apply","diagnostics","dpi-summary","dpi-levels","polling-summary","polling-preset-summary","polling-controls","polling-125","polling-250","polling-500","polling-1000","performance","buttons","lighting"])this.ids.set(id,new Element(id));
     this.tabs=["performance","buttons","lighting"].map((panel,index)=>{const e=new Element("tab-"+panel);e.dataset.panel=panel;e.setAttribute("aria-selected",String(index===0));e.tabIndex=index===0?0:-1;return e;});
     this.ids.get("buttons").hidden=true;this.ids.get("lighting").hidden=true;
   }
@@ -42,10 +42,10 @@ class Device extends EventTarget{
   }
 }
 class HID extends EventTarget{constructor(devices=[]){super();this.devices=devices;}async requestDevice(){return this.devices;}async getDevices(){return this.devices;}}
-function setup(device=new Device()){
+function setup(device=new Device(),localPresetQA=false){
   const document=new FakeDocument;const hid=new HID([device]);
   globalThis.Option=OptionElement;
-  initializeMouseBridge(document,{hid},true);
+  initializeMouseBridge(document,{hid},true,localPresetQA);
   return {document,hid,device,el:id=>document.getElementById(id)};
 }
 async function click(element){element.dispatchEvent(new Event("click"));await new Promise(resolve=>setTimeout(resolve,0));}
@@ -446,6 +446,7 @@ class WirelessDevice extends Device {
     else if(cmd===0x62)data=this.dpiInfo.slice();
     else if(cmd===0x63)data=this.dpis.slice();
     else if(cmd===0x60){
+      if((frame[1]&0xfc)===0x20&&frame[2]===0&&!this.ignoreWrite)this.settings[1]=(this.settings[1]&0xfc)|(frame[1]&3);
       if(frame[2]===15&&!this.ignoreWrite)for(let i=0;i<4;i++)this.settings[i+3]=(this.settings[i+3]&248)|frame[i+3];
       if(frame[2]===240&&!this.ignoreWrite){for(let i=0;i<4;i++)this.settings[i+3]=(this.settings[i+3]&15)|frame[i+3];if(this.pollingMismatch)this.settings[10]^=1;}
       data=this.settings.slice();
@@ -519,4 +520,35 @@ test("the orange final-action color applies to both Done and Save & Finish",()=>
   assert.match(css,/--commit: #f59e0b;/);
   assert.match(css,/#friendly-apply\s*\{[^}]*background: var\(--commit\)/);
   assert.match(css,/#friendly-apply:hover:enabled\s*\{[^}]*background: var\(--commit-hover\)/);
+});
+
+test("public preview does not expose unverified activation; local receiver QA selects all four without editing DPI",async()=>{
+ const ordinary=setup(new WirelessDevice);await receiverClick(ordinary,"connect");
+ assert.equal(ordinary.el("activation-panel").hidden,true);
+ const ui=setup(new WirelessDevice,true);await receiverClick(ui,"connect");
+ assert.equal(ui.el("activation-panel").hidden,false);
+ assert.deepEqual(ui.el("active-preset").children.map(x=>x.value),["0","1","2","3"]);
+ assert.equal(ui.el("activate-preset").disabled,true);
+ const saved=ui.device.settings.slice();
+ ui.el("active-preset").value="3";ui.el("active-preset").dispatchEvent(new Event("change"));
+ assert.equal(ui.el("activate-preset").disabled,false);
+ assert.equal(ui.device.frames.filter(x=>x[0]===0x60&&x[1]!==0).length,0);
+ await receiverClick(ui,"activate-preset");
+ const expected=saved.slice();expected[1]=(expected[1]&0xfc)|3;
+ assert.deepEqual(ui.device.settings,expected);
+ assert.equal(ui.el("active-preset").value,"3");assert.equal(ui.el("activate-preset").disabled,true);
+ assert.equal(ui.el("preset-overview").children[3].dataset.active,"true");
+ assert.equal(ui.el("friendly-mode").children[0].value,"2");
+ assert.equal(ui.device.frames.filter(x=>x[0]===0x60&&x[1]!==0).length,1);
+});
+test("local preset activation is unavailable with pending edits, on USB, and on disconnect",async()=>{
+ const ui=setup(new WirelessDevice,true);await receiverClick(ui,"connect");
+ ui.el("active-preset").value="3";ui.el("active-preset").dispatchEvent(new Event("change"));
+ await click(ui.el("dpi-choices").children[1]);
+ assert.equal(ui.el("activate-preset").disabled,true);
+ await click(ui.el("activate-preset"));assert.equal(ui.device.frames.filter(x=>x[0]===0x60&&x[1]!==0).length,0);
+ await click(ui.el("discard-draft"));assert.equal(ui.el("activate-preset").disabled,false);
+ const event=new Event("disconnect");Object.assign(event,{device:ui.device});ui.hid.dispatchEvent(event);
+ assert.equal(ui.el("activation-panel").hidden,true);
+ const wired=setup(new Device,true);await click(wired.el("connect"));assert.equal(wired.el("activation-panel").hidden,true);
 });

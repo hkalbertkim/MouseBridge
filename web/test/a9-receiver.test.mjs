@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {hasA9ReceiverConfiguration,hasSupportedA9Configuration,A9_DEVICE_FILTERS} from "../dist/devices.js";
-import {readReceiverA9,readReceiverDpiCapabilities,canEditReceiverDpi,setReceiverInactiveDpi,setReceiverInactivePolling} from "../dist/a9-receiver.js";
+import {readReceiverA9,readReceiverDpiCapabilities,canEditReceiverDpi,setReceiverInactiveDpi,setReceiverInactivePolling,setExperimentalReceiverActivePreset} from "../dist/a9-receiver.js";
 const bytes=op=>{const a=new Uint8Array(31);a[0]=op;return a};
 const id=(op,m,f)=>{const a=bytes(op),v=new DataView(a.buffer);v.setUint32(13,m);v.setUint16(17,f);return a};
 class Receiver extends EventTarget{
@@ -11,7 +11,7 @@ class Receiver extends EventTarget{
  collections=[{usagePage:0xff0f,usage:1,inputReports:[{reportId:14,items:[{reportSize:8,reportCount:31}]}],outputReports:[{reportId:14,items:[{reportSize:8,reportCount:15}]}]}];
  constructor(){super();this.state.set([0xf4,0xf6,0xf2,0xf2],3);this.caps.set([14,30,46,62,94,254,255,255],2);this.caps[10]=2;const v=new DataView(this.table.buffer);v.setUint16(1,50,true);v.setUint16(3,255,true);v.setUint16(5,100,true);this.table[8]=1}
  async open(){this.opened=true}async close(){this.opened=false;this.closed++}
- get writes(){return this.frames.filter(a=>a[0]===0x60&&a[2]!==0)}
+ get writes(){return this.frames.filter(a=>a[0]===0x60&&(a[1]!==0||a[2]!==0))}
  reply(a){
   switch(a[0]){
    case 0x21:return id(0x21,this.receiverModel,this.receiverFirmware);
@@ -21,7 +21,8 @@ class Receiver extends EventTarget{
    case 0x62:return this.caps.slice();
    case 0x63:return this.table.slice();
    case 0x60:{
-    if(a[2]===15){for(let i=0;i<4;i++)this.state[3+i]=(this.state[3+i]&248)|a[3+i]}
+    if((a[1]&0xfc)===0x20&&a[2]===0){assert.ok(a.slice(2).every(x=>x===0));this.state[1]=(this.state[1]&0xfc)|(a[1]&3)}
+    else if(a[2]===15){for(let i=0;i<4;i++)this.state[3+i]=(this.state[3+i]&248)|a[3+i]}
     else if(a[2]===240){for(let i=0;i<4;i++)this.state[3+i]=(this.state[3+i]&15)|a[3+i]}
     else assert.ok(a.slice(1).every(x=>x===0));
     return this.state.slice();
@@ -134,4 +135,33 @@ test("identity mismatch and refused transport never trigger a timeout recovery",
  d.receiverFirmware=0x0903;
  await assert.rejects(readReceiverA9(d,undefined,n=>attempts.push(n)),/not hardware-verified/);
  assert.equal(d.closed,1);assert.deepEqual(attempts,[]);assert.equal(d.writes.length,0);
+});
+
+test("experimental active-preset command selects each mode and preserves every other settings byte",async()=>{
+ const d=new Receiver,s=await readReceiverA9(d);let a=s;
+ for(const target of [3,1,2,0]){
+  a=await setExperimentalReceiverActivePreset(d,a,target);
+  const desired=s.raw.slice();desired[1]=(desired[1]&0xfc)|target;
+  assert.deepEqual(a.raw,desired);
+  assert.equal(a.activeMode,target);
+  await readReceiverA9(d,a);
+ }
+ assert.deepEqual(d.writes.map(x=>x.slice(0,4)),[[0x60,0x23,0,0],[0x60,0x21,0,0],[0x60,0x22,0,0],[0x60,0x20,0,0]]);
+ assert.deepEqual(a.raw,s.raw);assert.equal(d.opened,false);
+});
+test("active-preset rejects foreign or changed baseline and invalid targets",async()=>{
+ const d=new Receiver,s=await readReceiverA9(d);
+ await assert.rejects(setExperimentalReceiverActivePreset(d,s,4),/Invalid preset/);
+ await assert.rejects(setExperimentalReceiverActivePreset(d,{...s},3),/Settings changed/);
+ d.state[5]^=1;
+ await assert.rejects(setExperimentalReceiverActivePreset(d,s,3),/Settings changed/);
+ assert.equal(d.writes.length,0);
+});
+test("active-preset write timeout or unexpected collateral change never replays command",async()=>{
+ for(const fail of ["timeout","collateral"]){
+  const d=new Receiver,s=await readReceiverA9(d),original=d.reply.bind(d);
+  d.reply=a=>{const r=original(a);if(a[0]===0x60&&(a[1]&0xfc)===0x20){if(fail==="timeout")return null;d.state[5]^=1;}return r};
+  await assert.rejects(setExperimentalReceiverActivePreset(d,s,3),/UNCERTAIN:/);
+  assert.equal(d.writes.length,1);assert.equal(d.opened,false);
+ }
 });

@@ -1,12 +1,12 @@
 import { A9_DEVICE_FILTERS, hasSupportedA9Configuration, hasA9ReceiverConfiguration } from "./devices.js";
-import { readReceiverA9, readReceiverDpiCapabilities, receiverDisplayCapabilities, canEditReceiverDpi, setReceiverInactiveDpi, setReceiverInactivePolling } from "./a9-receiver.js";
+import { readReceiverA9, readReceiverDpiCapabilities, receiverDisplayCapabilities, canEditReceiverDpi, setReceiverInactiveDpi, setReceiverInactivePolling, setExperimentalReceiverActivePreset } from "./a9-receiver.js";
 import {
   parsePollingRates, readA9, readA9DpiCapabilities, resolveConfiguredDpis,
   resolveModeDpi, setInactiveDpi, setProvenInactiveWiredPolling,
   TESTED_FIRMWARE, type DpiCapabilities, type ProvenPollingIndex, type Snapshot
 } from "./a9-protocol.js";
 
-export function initializeMouseBridge(doc: Document = document, nav: Navigator = navigator, secure = isSecureContext) {
+export function initializeMouseBridge(doc: Document = document, nav: Navigator = navigator, secure = isSecureContext, localPresetQA = false) {
   const connect = doc.querySelector<HTMLButtonElement>("#connect")!;
   const refresh = doc.querySelector<HTMLButtonElement>("#reconnect")!;
   const badge = doc.getElementById("connection-state")!;
@@ -34,6 +34,11 @@ export function initializeMouseBridge(doc: Document = document, nav: Navigator =
   const presetInstruction = doc.getElementById("preset-instruction")!;
   const pollingCaption = doc.getElementById("polling-caption")!;
   const connectionKind = doc.getElementById("connection-kind")!;
+  const activationPanel = doc.getElementById("activation-panel")!;
+  const activePreset = doc.querySelector<HTMLSelectElement>("#active-preset")!;
+  const activatePreset = doc.querySelector<HTMLButtonElement>("#activate-preset")!;
+  const activationStatus = doc.getElementById("activation-status")!;
+  const physicalPresetTip = doc.getElementById("physical-preset-tip")!;
   const savedPresets = doc.getElementById("saved-presets")!;
   const reviewHeading = doc.getElementById("review-heading")!;
   const presetOverview = doc.getElementById("preset-overview")!;
@@ -101,8 +106,47 @@ export function initializeMouseBridge(doc: Document = document, nav: Navigator =
       return item;
     }));
   }
+  let activationSnapshot: Snapshot | undefined;
+  function renderActivation(){
+    const enabled=localPresetQA&&isReceiver()&&!!current&&!completed;
+    activationPanel.hidden=!enabled;
+    physicalPresetTip.hidden=enabled;
+    if(!enabled){
+      activePreset.disabled=activatePreset.disabled=true;
+      activationSnapshot=undefined;activePreset.replaceChildren();
+      return;
+    }
+    const snapshot=current!;
+    if(activationSnapshot!==snapshot){
+      activationSnapshot=snapshot;
+      activePreset.replaceChildren(...snapshot.indices.map((slot,i)=>new Option("Preset "+(i+1)+" — "+dpiLabels[slot-1],String(i))));
+      activePreset.value=String(snapshot.activeMode);
+    }
+    activePreset.disabled=busy||hasDraft();
+    activatePreset.disabled=activePreset.disabled||activePreset.value===String(snapshot.activeMode);
+    activationStatus.textContent=hasDraft()?"Save or discard pending edits before changing the active preset.":busy?"Checking the connected mouse…":"Currently active: Preset "+(snapshot.activeMode+1)+".";
+  }
+  activePreset.addEventListener("change",renderActivation);
+  activatePreset.addEventListener("click",()=>void switchActivePreset());
+  async function switchActivePreset(){
+    if(!localPresetQA||busy||completed||hasDraft()||!current||!device||!isReceiver())return;
+    const selected=device,expected=current,target=Number(activePreset.value),labels=[...dpiLabels];
+    if(!Number.isInteger(target)||target<0||target>3||target===expected.activeMode)return;
+    lock(true);
+    show("busy","Activating","Checking saved settings and activating Preset "+(target+1)+"…");
+    try{
+      const after=await setExperimentalReceiverActivePreset(selected,expected,target);
+      if(selected!==device)throw Error("Mouse disconnected.");
+      if(!await readAndRender(selected,"",after,labels))throw Error("Fresh active preset verification unavailable.");
+      show("connected","Connected","Preset "+(target+1)+" is active. Saved DPI and polling values verified.");
+    }catch(error){
+      if(selected===device)reportFailure(error,true);
+      else clearSettings();
+    }finally{lock(false);}
+  }
   function renderDraft() {
     renderPresetOverview();
+    renderActivation();
     finishPanel.hidden = !current || completed;
     const lines = draftLines();
     reviewHeading.textContent = lines.length ? "Review changes" : "Review settings";
@@ -122,7 +166,7 @@ export function initializeMouseBridge(doc: Document = document, nav: Navigator =
     finishDetail.textContent = detail;
     finishSummary.textContent = lines.join("\n");
     finishEdit.textContent = success ? "Edit settings again" : "Refresh & review";
-    settingsCard.hidden = developerMode.hidden = savedPresets.hidden = finishPanel.hidden = true;
+    settingsCard.hidden = developerMode.hidden = savedPresets.hidden = finishPanel.hidden = activationPanel.hidden = true;
     finishResult.hidden = false;
     connect.hidden = refresh.hidden = true;
     finishHeading.focus();
@@ -502,4 +546,7 @@ export function initializeMouseBridge(doc: Document = document, nav: Navigator =
   return {clearSettings};
 }
 
-if (typeof document !== "undefined") initializeMouseBridge();
+if (typeof document !== "undefined") {
+  const qa=location.hostname==="127.0.0.1"&&document.querySelector('meta[name="mousebridge-local-qa"]')?.getAttribute("content")==="active-preset";
+  initializeMouseBridge(document,navigator,isSecureContext,qa);
+}

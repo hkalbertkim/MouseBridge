@@ -67,7 +67,17 @@
         </div>
         <p class="subreading">Four saved profiles on your mouse.</p>
         <div id="preset-overview" class="preset-overview" role="list" aria-label="Saved mouse presets" hidden></div>
-        <p class="guide-tip">To activate another preset, switch it on your mouse, then refresh.</p>
+        <p class="guide-tip" id="physical-preset-tip">To activate another preset, switch it on your mouse, then refresh.</p>
+      </section>
+
+      <section class="settings-card activation-panel" id="activation-panel" aria-labelledby="activation-heading" hidden>
+        <h2 id="activation-heading">Active preset <small>Local test</small></h2>
+        <p class="subreading">Select the preset to use now. This does not edit its saved DPI or polling rate.</p>
+        <div class="activation-actions">
+          <label class="field">Use preset <select id="active-preset"></select></label>
+          <button class="primary" id="activate-preset" disabled>Activate preset</button>
+        </div>
+        <p class="subreading" id="activation-status" aria-live="polite"></p>
       </section>
 
       <section class="settings-card" id="settings-card" aria-labelledby="settings">
@@ -93,7 +103,7 @@
             <p class="reading" id="dpi-summary">Connect your mouse to see its sensitivity.</p>
             <p id="dpi-levels" class="sr-only"></p>
             <div id="friendly-controls" hidden>
-              <label class="field">Edit sensitivity for <select id="friendly-mode"></select></label>
+              <label class="field">Edit sensitivity of <select id="friendly-mode"></select></label>
               <select id="friendly-level" aria-label="Sensitivity" hidden></select>
               <div class="choices dpi-choices" id="dpi-choices" role="group" aria-label="Choose sensitivity in DPI"></div>
               <p class="save-row" id="dpi-selection" aria-live="polite"></p>
