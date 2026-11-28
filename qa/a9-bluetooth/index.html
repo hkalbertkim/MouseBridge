@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MouseBridge · Bluetooth diagnostic</title>
+<style>
+:root{font:16px/1.55 -apple-system,BlinkMacSystemFont,sans-serif;color:#10233f;background:#edf3fb}body{max-width:700px;margin:48px auto;padding:20px}section{background:#fff;border:1px solid #cbd9eb;border-radius:14px;padding:22px;margin-top:24px}h1,h2{line-height:1.2}p{color:#435673}button{font:inherit;font-weight:650;background:#f59e0b;color:#10233f;border:1px solid #b66d04;border-radius:9px;padding:13px 20px;cursor:pointer}button:disabled{opacity:.5}button:focus-visible{outline:3px solid #173553;outline-offset:4px}pre{white-space:pre-wrap;overflow-wrap:anywhere}small{color:#52647a}
+</style>
+<h1>MouseBridge · Bluetooth diagnostic</h1>
+<p>Experimental read-only test for the INPHIC A9 Explorer V2. No settings, pairing, or firmware commands are sent.</p>
+<section>
+<h2>Check Bluetooth identity</h2>
+<ol>
+<li>Unplug the USB cable and 2.4GHz receiver.</li>
+<li>Switch the mouse to Bluetooth. Connect it in macOS Bluetooth settings and move it briefly.</li>
+<li>Use the trackpad to select <strong>Inspect Bluetooth mouse</strong> and choose inphicMouse if Chrome lists it.</li>
+</ol>
+<button id="inspect">Inspect Bluetooth mouse</button>
+<p id="status" role="status">Ready.</p>
+<pre id="result"></pre>
+<small>This test requests only Device Information and Battery services. It does not attempt to access protected HID services. A successful identity read does not establish Bluetooth configuration support or DPI persistence.</small>
+</section>
+<script type="module">
+import {inspectA9Bluetooth} from "./inspect.mjs";
+const button=document.querySelector("#inspect"),status=document.querySelector("#status"),result=document.querySelector("#result");
+button.onclick=async()=>{
+ if(button.disabled)return;
+ button.disabled=true;result.textContent="";
+ try{
+  const report=await inspectA9Bluetooth(navigator.bluetooth,s=>status.textContent=s);
+  result.textContent=JSON.stringify(report,null,2);
+  status.textContent="Read-only diagnostic complete. Bluetooth editing remains unverified.";
+ }catch(e){
+  status.textContent="Diagnostic unavailable: "+String(e?.message||e);
+ }finally{button.disabled=false;}
+};
+if(!navigator.bluetooth){button.disabled=true;status.textContent="Web Bluetooth is unavailable in this browser."}
+</script>
+</html>

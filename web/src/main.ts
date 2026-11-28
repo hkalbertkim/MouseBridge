@@ -63,7 +63,11 @@ export function initializeMouseBridge(doc: Document = document, nav: Navigator =
   function pollingIndices(snapshot: Snapshot) { const p=parsePollingRates(snapshot.raw); return isReceiver() ? p.radioIndices : p.wiredIndices; }
   function pollingHz(snapshot: Snapshot) { const p=parsePollingRates(snapshot.raw); return isReceiver() ? p.radioHz : p.wiredHz; }
   function canEditDpi(snapshot: Snapshot,preset:number,slot?:number) { return isReceiver() ? canEditReceiverDpi(snapshot,preset,slot) : preset!==snapshot.activeMode; }
-  function readSettings(selected:HIDDevice,expected?:Snapshot) { return isReceiver(selected)?readReceiverA9(selected,expected):readA9(selected); }
+  function readSettings(selected:HIDDevice,expected?:Snapshot) {
+    return isReceiver(selected)?readReceiverA9(selected,expected,(attempt,total)=>{
+      if(selected===device)show("busy","Reconnecting","Wake the mouse. Retrying the read-only connection ("+attempt+" of "+total+")…");
+    }):readA9(selected);
+  }
   function readCapabilities(selected:HIDDevice,snapshot:Snapshot) { return isReceiver(selected)?readReceiverDpiCapabilities(selected,snapshot):readA9DpiCapabilities(selected); }
   function hasDraft() { return pendingDpi.size > 0 || pendingPolling !== undefined; }
   function resetDraft() { pendingDpi.clear(); pendingPolling = undefined; }
@@ -336,6 +340,8 @@ export function initializeMouseBridge(doc: Document = document, nav: Navigator =
       show("unavailable", "Unsupported mouse", "This version supports the verified A9 Explorer V2 and 2.4GHz receiver.");
     } else if (detail.includes("Settings changed")) {
       show("error", "Refresh needed", "Settings changed on the mouse. Refresh to see its current values.");
+    } else if (detail.includes("Wireless receiver did not reply")) {
+      show("error","Mouse not responding","Move the mouse to wake it, select 2.4G on the mouse, and refresh settings. Check that the USB receiver is connected.");
     } else if (detail.includes("Device busy")) {
       show("error", "Mouse busy", "Close any other mouse utility or MouseBridge tab, then refresh.");
     } else {

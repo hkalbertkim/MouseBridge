@@ -5,6 +5,12 @@ import {buildInactivePollingChange,pollingReadbackMatches} from "./a9-polling-of
 const RECEIVER_MODEL=0x01660004,RECEIVER_FIRMWARE=0x0902;
 const equal=(a:ArrayLike<number>,b:ArrayLike<number>)=>a.length===b.length&&Array.from(a).every((v,i)=>v===b[i]);
 const busy=new WeakSet<HIDDevice>();
+const MAX_READ_ATTEMPTS=3;
+const delay=(ms:number)=>new Promise<void>(resolve=>setTimeout(resolve,ms));
+class ReceiverReadTimeout extends Error {
+  constructor(op:number){super("Wireless receiver did not reply to 0x"+op.toString(16)+". Wake the mouse, select 2.4G, and refresh settings.");}
+}
+type RetryNotice=(attempt:number,total:number)=>void;
 // Pair identity and complete capability bytes stay in memory, never in UI or logs.
 interface Binding {device:HIDDevice;peer:Uint8Array;raw:Uint8Array;info:Uint8Array;table:Uint8Array}
 const bindings=new WeakMap<Snapshot,Binding>();
@@ -21,21 +27,36 @@ interface Session {
   writeDpi:(indices:Indices)=>Promise<Uint8Array>;
   writePolling:(frame:Uint8Array)=>Promise<Uint8Array>;
 }
-async function session<T>(d:HIDDevice,work:(s:Session)=>Promise<T>){
+// Keep the exclusive lock across the complete recovery sequence. Only a
+// timed-out read may restart; never restart an attempted configuration write.
+async function session<T>(d:HIDDevice,work:(s:Session)=>Promise<T>,canRetry:()=>boolean=()=>false,onRetry?:RetryNotice){
   if(!hasA9ReceiverConfiguration(d))throw Error("Unsupported device or descriptor.");
   if(d.opened||busy.has(d))throw Error("Device busy.");
-  busy.add(d);let opened=false;
+  busy.add(d);
+  try{
+    for(let attempt=1;;attempt++){
+      try{return await sessionOnce(d,work);}
+      catch(e){
+        if(!(e instanceof ReceiverReadTimeout)||!canRetry()||d.opened||attempt>=MAX_READ_ATTEMPTS)throw e;
+        onRetry?.(attempt+1,MAX_READ_ATTEMPTS);
+        await delay(250*attempt);
+      }
+    }
+  }finally{busy.delete(d)}
+}
+async function sessionOnce<T>(d:HIDDevice,work:(s:Session)=>Promise<T>){
+  let opened=false;
   try{
     await d.open();opened=true;
-    async function exchange(frame:Uint8Array){
+    async function exchange(frame:Uint8Array,isRead=false){
       // Match the successful native inspection: let the receiver settle between
       // reports. This is a delay before transmission, never a write retry.
-      await new Promise<void>(resolve=>setTimeout(resolve,50));
+      await delay(50);
       let timer:ReturnType<typeof setTimeout>|undefined,handler:((e:HIDInputReportEvent)=>void)|undefined;
       try{
         const reply=new Promise<Uint8Array>((resolve,reject)=>{
           handler=e=>{if(e.reportId===A9_RECEIVER.reportId&&e.data.byteLength===31&&e.data.getUint8(0)===frame[0])resolve(new Uint8Array(e.data.buffer,e.data.byteOffset,e.data.byteLength).slice())};
-          d.addEventListener("inputreport",handler);timer=setTimeout(()=>reject(Error("Wireless receiver did not reply to 0x"+frame[0]!.toString(16)+". Wake your mouse and refresh settings.")),1800);
+          d.addEventListener("inputreport",handler);timer=setTimeout(()=>reject(isRead?new ReceiverReadTimeout(frame[0]!):Error("Wireless write reply timeout.")),1800);
         });
         void reply.catch(()=>{});
         await d.sendReport(A9_RECEIVER.reportId,Uint8Array.from(frame));
@@ -43,7 +64,7 @@ async function session<T>(d:HIDDevice,work:(s:Session)=>Promise<T>){
       }finally{clearTimeout(timer);if(handler)d.removeEventListener("inputreport",handler)}
     }
     const query=(op:0x21|0x20|0x2d|0x61|0x60|0x62|0x63)=>{
-      const a=new Uint8Array(15);a[0]=op;return exchange(a);
+      const a=new Uint8Array(15);a[0]=op;return exchange(a,true);
     };
     const identity=async()=>{
       const r=model(await query(0x21),0x21);
@@ -72,7 +93,7 @@ async function session<T>(d:HIDDevice,work:(s:Session)=>Promise<T>){
       const frame=payload.slice(0,15);frame[0]=0x60;return exchange(frame);
     };
     return await work({identity,settings,capabilities,writeDpi,writePolling});
-  }finally{try{if(opened)await d.close()}finally{busy.delete(d)}}
+  }finally{if(opened)await d.close()}
 }
 function remember(snapshot:Snapshot,device:HIDDevice,peer:Uint8Array,cap:Cap){
   bindings.set(snapshot,{device,peer:peer.slice(),raw:snapshot.raw.slice(),info:cap.info.raw.slice(),table:cap.table.slice()});
@@ -96,7 +117,7 @@ function slotsValid(s:Snapshot){if(s.indices.some(v=>v<1||v>6))throw Error("Unsu
 export function canEditReceiverDpi(snapshot:Snapshot,mode:number,index?:number){
   return mode===2&&snapshot.activeMode!==2&&[2,3].includes(snapshot.indices[2])&&(index===undefined||index===2||index===3);
 }
-export async function readReceiverA9(d:HIDDevice,expected?:Snapshot){
+export async function readReceiverA9(d:HIDDevice,expected?:Snapshot,onRetry?:RetryNotice){
   const old=expected?binding(d,expected):undefined;
   return session(d,async s=>{
     const peer=await s.identity();if(old)checkPeer(peer,old);
@@ -106,7 +127,7 @@ export async function readReceiverA9(d:HIDDevice,expected?:Snapshot){
     const b=await s.settings();slotsValid(b);
     if(!equal(a.raw,b.raw))throw Error("Settings changed. Read again.");
     return remember(b,d,peer,cap);
-  });
+  },()=>true,onRetry);
 }
 export function receiverDisplayCapabilities(d:HIDDevice,expected:Snapshot):DpiCapabilities {
   const b=binding(d,expected),info=parseDpiInfo(b.info.slice());
@@ -119,7 +140,7 @@ export async function readReceiverDpiCapabilities(d:HIDDevice,expected:Snapshot)
     const cap=await s.capabilities();checkCap(cap,b);
     checkPeer(await s.identity(),b);checkSnapshot(await s.settings(),b);
     return cap;
-  });
+  },()=>true);
 }
 async function change(d:HIDDevice,expected:Snapshot,kind:"dpi"|"radio",mode:number,target:number){
   const b=binding(d,expected);
@@ -148,7 +169,7 @@ async function change(d:HIDDevice,expected:Snapshot,kind:"dpi"|"radio",mode:numb
       checkCap(afterCap,b);
       if(!equal(after.raw,desired)||(kind==="radio"&&!pollingReadbackMatches(after.raw,b.raw,"radio",2,target)))throw Error("Exact target readback mismatch.");
       return remember(after,d,b.peer,afterCap);
-    });
+    },()=>!sent);
   }catch(e){
     if(sent)throw Error("UNCERTAIN: Wireless change could not be fully verified. Stop; do not retry. "+String(e));
     throw e;

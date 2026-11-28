@@ -89,3 +89,49 @@ test("fresh read rejects changed pair even when model and settings are identical
  const d=new Receiver,s=await readReceiverA9(d);d.peer++;
  await assert.rejects(readReceiverA9(d,s),/Paired mouse changed/);assert.equal(d.writes.length,0);
 });
+
+
+test("RF identity timeout restarts a fresh read-only session and reports recovery",async()=>{
+ const d=new Receiver,original=d.reply.bind(d),attempts=[];let missed=false;
+ d.reply=a=>{if(a[0]===0x61&&!missed){missed=true;return null;}return original(a)};
+ const s=await readReceiverA9(d,undefined,(attempt,total)=>attempts.push([attempt,total]));
+ assert.deepEqual(s.indices,[4,6,2,2]);assert.deepEqual(attempts,[[2,3]]);
+ assert.equal(d.closed,2);assert.equal(d.opened,false);assert.equal(d.writes.length,0);
+ assert.deepEqual(d.frames.slice(0,8).map(a=>a[0]),[0x21,0x20,0x2d,0x61,0x21,0x20,0x2d,0x61]);
+});
+test("persistent RF timeout ends after three read attempts; no configuration writes",async()=>{
+ const d=new Receiver,original=d.reply.bind(d),attempts=[];
+ d.reply=a=>a[0]===0x61?null:original(a);
+ await assert.rejects(readReceiverA9(d,undefined,(n,total)=>attempts.push([n,total])),/Wireless receiver did not reply to 0x61/);
+ assert.deepEqual(attempts,[[2,3],[3,3]]);assert.equal(d.closed,3);
+ assert.equal(d.frames.filter(a=>a[0]===0x61).length,3);assert.equal(d.writes.length,0);
+});
+test("exclusive receiver lock stays held throughout retry backoff",async()=>{
+ const d=new Receiver,original=d.reply.bind(d);let missed=false;let entered;
+ const recovering=new Promise(r=>{entered=r});
+ d.reply=a=>{if(a[0]===0x61&&!missed){missed=true;return null}return original(a)};
+ const read=readReceiverA9(d,undefined,()=>entered());
+ await recovering;
+ await assert.rejects(readReceiverA9(d),/Device busy/);
+ await read;
+ assert.equal(d.closed,2);assert.equal(d.writes.length,0);
+});
+test("pre-write timeout can recover, but a successful write is sent exactly once",async()=>{
+ const d=new Receiver,s=await readReceiverA9(d),original=d.reply.bind(d);let missed=false;
+ d.reply=a=>{if(a[0]===0x61&&!missed){missed=true;return null}return original(a)};
+ const after=await setReceiverInactiveDpi(d,s,2,3);
+ assert.equal(after.indices[2],3);assert.equal(d.writes.length,1);
+ assert.equal(d.closed,3);
+});
+test("post-write read timeout is uncertain and cannot replay the write or session",async()=>{
+ const d=new Receiver,s=await readReceiverA9(d),original=d.reply.bind(d);
+ d.reply=a=>a[0]===0x61&&d.writes.length?null:original(a);
+ await assert.rejects(setReceiverInactiveDpi(d,s,2,3),/UNCERTAIN:/);
+ assert.equal(d.writes.length,1);assert.equal(d.closed,2);
+});
+test("identity mismatch and refused transport never trigger a timeout recovery",async()=>{
+ const d=new Receiver,attempts=[];
+ d.receiverFirmware=0x0903;
+ await assert.rejects(readReceiverA9(d,undefined,n=>attempts.push(n)),/not hardware-verified/);
+ assert.equal(d.closed,1);assert.deepEqual(attempts,[]);assert.equal(d.writes.length,0);
+});
