@@ -1,11 +1,14 @@
-import { A9, hasA9Configuration } from "./devices.js";
+import { A9_DEVICE_FILTERS, hasSupportedA9Configuration, hasA9ReceiverConfiguration } from "./devices.js";
+import { readReceiverA9, readReceiverDpiCapabilities, receiverDisplayCapabilities, canEditReceiverDpi, setReceiverInactiveDpi, setReceiverInactivePolling } from "./a9-receiver.js";
 import {
   parsePollingRates, readA9, readA9DpiCapabilities, resolveConfiguredDpis,
   resolveModeDpi, setInactiveDpi, setProvenInactiveWiredPolling,
-  TESTED_FIRMWARE, type DpiCapabilities, type ProvenPollingIndex, type Snapshot
+  TESTED_FIRMWARE, requireValidPresetIndices, type DpiCapabilities, type ProvenPollingIndex, type Snapshot
 } from "./a9-protocol.js";
 
-export function initializeMouseBridge(doc: Document = document, nav: Navigator = navigator, secure = isSecureContext) {
+import { createSettingsBackup, saveSettingsBackup, readSettingsBackup, describeBackup, getBackupStorage } from "./a9-backup.js";
+
+export function initializeMouseBridge(doc: Document = document, nav: Navigator = navigator, secure = isSecureContext, backupStorage = getBackupStorage()) {
   const connect = doc.querySelector<HTMLButtonElement>("#connect")!;
   const refresh = doc.querySelector<HTMLButtonElement>("#reconnect")!;
   const badge = doc.getElementById("connection-state")!;
@@ -30,6 +33,14 @@ export function initializeMouseBridge(doc: Document = document, nav: Navigator =
   const finishDetail = doc.getElementById("finish-detail")!;
   const finishSummary = doc.getElementById("finish-summary")!;
   const finishEdit = doc.querySelector<HTMLButtonElement>("#finish-edit")!;
+  const presetInstruction = doc.getElementById("preset-instruction")!;
+  const pollingCaption = doc.getElementById("polling-caption")!;
+  const connectionKind = doc.getElementById("connection-kind")!;
+  const backupPanel = doc.getElementById("backup-panel")!;
+  const backupSummary = doc.getElementById("backup-summary")!;
+  const backupNotice = doc.getElementById("backup-notice")!;
+  const savedPresets = doc.getElementById("saved-presets")!;
+  const reviewHeading = doc.getElementById("review-heading")!;
   const presetOverview = doc.getElementById("preset-overview")!;
   const dpiSummary = doc.getElementById("dpi-summary")!;
   const dpiLevels = doc.getElementById("dpi-levels")!;
@@ -52,53 +63,65 @@ export function initializeMouseBridge(doc: Document = document, nav: Navigator =
   let pendingPolling: ProvenPollingIndex | undefined;
   let dpiLabels: string[] = [];
   let completed = false;
+  function isReceiver(d=device) { return !!d && hasA9ReceiverConfiguration(d); }
+  function bankLabel() { return isReceiver() ? "2.4GHz" : "wired"; }
+  function pollingIndices(snapshot: Snapshot) { const p=parsePollingRates(snapshot.raw); return isReceiver() ? p.radioIndices : p.wiredIndices; }
+  function pollingHz(snapshot: Snapshot) { const p=parsePollingRates(snapshot.raw); return isReceiver() ? p.radioHz : p.wiredHz; }
+  function canEditDpi(snapshot: Snapshot,preset:number,slot?:number) { return isReceiver() ? canEditReceiverDpi(snapshot,preset,slot) : preset!==snapshot.activeMode; }
+  function readSettings(selected:HIDDevice,expected?:Snapshot) {
+    return isReceiver(selected)?readReceiverA9(selected,expected,(attempt,total)=>{
+      if(selected===device)show("busy","Reconnecting","Wake the mouse. Retrying the read-only connection ("+attempt+" of "+total+")…");
+    }):readA9(selected);
+  }
+  function readCapabilities(selected:HIDDevice,snapshot:Snapshot) { return isReceiver(selected)?readReceiverDpiCapabilities(selected,snapshot):readA9DpiCapabilities(selected); }
   function hasDraft() { return pendingDpi.size > 0 || pendingPolling !== undefined; }
   function resetDraft() { pendingDpi.clear(); pendingPolling = undefined; }
   function describeDpi(preset: number, slot: number) { return "Sensitivity · Preset " + (preset + 1) + " — " + dpiLabels[slot - 1]; }
-  function describePolling(index: ProvenPollingIndex) { return "Wired polling · Preset 3 — " + pollingButtons[index]!.hz.toLocaleString("en-US") + " Hz"; }
+  function describePolling(index: ProvenPollingIndex) { return (isReceiver() ? "2.4GHz polling" : "Wired polling") + " · Preset 3 — " + pollingButtons[index]!.hz.toLocaleString("en-US") + " Hz"; }
   function draftLines() {
-    return [...pendingDpi.entries()].sort(([a], [b]) => a - b).map(([preset, slot]) => describeDpi(preset, slot))
-      .concat(pendingPolling === undefined ? [] : [describePolling(pendingPolling)]);
+    return [...pendingDpi.entries()].sort(([a], [b]) => a - b).map(([preset, slot]) =>
+      describeDpi(preset, slot) + (current ? " (was " + dpiLabels[current.indices[preset]! - 1] + ")" : ""))
+      .concat(pendingPolling === undefined ? [] : [describePolling(pendingPolling) +
+        (current ? " (was " + pollingHz(current)[2]!.toLocaleString("en-US") + " Hz)" : "")]);
   }
   function renderPresetOverview() {
-    presetOverview.hidden = !current;
+    savedPresets.hidden = presetOverview.hidden = !current || completed;
     if (!current) { presetOverview.replaceChildren(); return; }
     const snapshot = current;
-    const rates = parsePollingRates(snapshot.raw);
+    const rates = pollingHz(snapshot);
     presetOverview.replaceChildren(...snapshot.indices.map((slot, index) => {
       const item = doc.createElement("div");
       item.className = "preset-item";
+      item.setAttribute("role", "listitem");
       item.dataset.active = String(index === snapshot.activeMode);
       const title = doc.createElement("strong");
       title.textContent = "Preset " + (index + 1);
       const dpi = doc.createElement("span");
       dpi.textContent = dpiLabels[slot - 1]!;
       const hz = doc.createElement("span");
-      hz.textContent = rates.wiredHz[index]!.toLocaleString("en-US") + " Hz · wired";
+      hz.textContent = rates[index]!.toLocaleString("en-US") + " Hz · " + bankLabel();
       const state = doc.createElement("small");
-      state.textContent = index === snapshot.activeMode ? "In use · locked" : "Saved · DPI editable";
+      state.textContent = index === snapshot.activeMode ? "Active" : "Saved";
       item.replaceChildren(title, dpi, hz, state);
-      const changedDpi = pendingDpi.get(index);
-      const changedHz = index === 2 ? pendingPolling : undefined;
-      if (changedDpi !== undefined || changedHz !== undefined) {
-        const draft = doc.createElement("small");
-        draft.className = "preset-draft";
-        const values = [];
-        if (changedDpi !== undefined) values.push(dpiLabels[changedDpi - 1]);
-        if (changedHz !== undefined) values.push(pollingButtons[changedHz]!.hz.toLocaleString("en-US") + " Hz");
-        draft.textContent = "Unsaved: " + values.join(" · ");
-        item.replaceChildren(title, dpi, hz, state, draft);
-      }
       return item;
     }));
   }
+  function renderBackup(){
+    const backup=readSettingsBackup(backupStorage);
+    backupPanel.hidden=!backup;
+    backupSummary.textContent=backup?JSON.stringify(backup,null,2):"";
+    backupNotice.textContent=backup?describeBackup(backup):"";
+  }
   function renderDraft() {
     renderPresetOverview();
-    finishPanel.hidden = !current;
+
+    finishPanel.hidden = !current || completed;
     const lines = draftLines();
+    reviewHeading.textContent = lines.length ? "Review changes" : "Review settings";
     draftSummary.textContent = lines.length ? lines.join("\n") : "No changes selected.";
-    draftStatus.textContent = busy ? "Checking your mouse. Keep it connected." : lines.length ? "Unsaved changes. Select Save & Finish to save, or Discard changes to refresh." : "Your current settings are ready. Finish when you are done.";
-    friendlyApply.textContent = lines.length ? "Save & Finish" : "Finish";
+    draftStatus.textContent = busy ? "Checking your mouse. Keep it connected." : lines.length ? "Changes aren’t saved yet." : "No changes to save. Select Done to verify your current settings.";
+    friendlyApply.textContent = lines.length ? "Save & Finish" : "Done";
+    friendlyApply.dataset.pending = String(lines.length > 0);
     discardDraft.hidden = !lines.length;
     discardDraft.disabled = busy;
     friendlyApply.disabled = busy || !current || completed;
@@ -111,7 +134,7 @@ export function initializeMouseBridge(doc: Document = document, nav: Navigator =
     finishDetail.textContent = detail;
     finishSummary.textContent = lines.join("\n");
     finishEdit.textContent = success ? "Edit settings again" : "Refresh & review";
-    settingsCard.hidden = developerMode.hidden = true;
+    settingsCard.hidden = developerMode.hidden = savedPresets.hidden = finishPanel.hidden = true;
     finishResult.hidden = false;
     connect.hidden = refresh.hidden = true;
     finishHeading.focus();
@@ -167,7 +190,10 @@ export function initializeMouseBridge(doc: Document = document, nav: Navigator =
     dpiSelection.textContent = "";
     dpiSummary.textContent = "Connect your mouse to see its sensitivity.";
     dpiLevels.textContent = "";
-    pollingSummary.textContent = "Connect your mouse to see its wired polling rate.";
+    pollingSummary.textContent = "Connect your mouse to see its polling rate.";
+    presetInstruction.textContent = "Only inactive presets can be edited. Polling: inactive preset 3 only.";
+    pollingCaption.textContent = "Edit polling for Preset 3.";
+    connectionKind.textContent = "";
     pollingPresetSummary.textContent = "";
     for (const {button} of pollingButtons) button.setAttribute("aria-pressed", "false");
     diagnostics.textContent = "No current device settings.";
@@ -177,7 +203,7 @@ export function initializeMouseBridge(doc: Document = document, nav: Navigator =
   function lock(value: boolean) {
     busy = value;
     connect.disabled = busy || !available || completed;
-    apply.disabled = mode.disabled = level.disabled = busy || !current || completed;
+    apply.disabled = mode.disabled = level.disabled = busy || !current || controls.hidden || completed;
     friendlyMode.disabled = friendlyLevel.disabled = busy || !current || friendly.hidden || completed;
     for (const button of dpiButtons) button.disabled = friendlyMode.disabled;
     for (const {button} of pollingButtons) button.disabled = busy || !current || pollingControls.hidden || completed;
@@ -200,7 +226,7 @@ export function initializeMouseBridge(doc: Document = document, nav: Navigator =
   }
   function stageDpi(preset: number, slot: number) {
     if (busy || completed || !current || friendly.hidden || !Number.isInteger(preset) ||
-      preset < 0 || preset > 3 || preset === current.activeMode ||
+      preset < 0 || preset > 3 || !canEditDpi(current,preset,slot) ||
       !Number.isInteger(slot) || slot < 1 || slot > dpiLabels.length) return;
     if (current.indices[preset] === slot) pendingDpi.delete(preset);
     else pendingDpi.set(preset, slot);
@@ -210,7 +236,7 @@ export function initializeMouseBridge(doc: Document = document, nav: Navigator =
 
   function syncPollingSelection() {
     if (!current) return;
-    const saved = parsePollingRates(current.raw).wiredIndices[2];
+    const saved = pollingIndices(current)[2];
     const selected = pendingPolling ?? saved;
     pollingPresetSummary.textContent = "Preset 3 is set to " + pollingButtons[saved]!.hz + " Hz." +
       (selected !== saved ? " Selected: " + pollingButtons[selected]!.hz + " Hz." : "") +
@@ -235,10 +261,13 @@ export function initializeMouseBridge(doc: Document = document, nav: Navigator =
     const polling = parsePollingRates(snapshot.raw);
     diagnostics.textContent += " · Wired polling indices " + polling.wiredIndices.join(", ") +
       " · Radio polling indices " + polling.radioIndices.join(", ");
-    pollingSummary.textContent = "In use · Preset " + (snapshot.activeMode + 1) + " — " + polling.wiredHz[snapshot.activeMode] + " Hz";
-    pollingPresetSummary.textContent = "Preset 3 is set to " + polling.wiredHz[2] + " Hz." +
+    connectionKind.textContent = isReceiver() ? "2.4GHz receiver" : "USB cable";
+    presetInstruction.textContent = isReceiver() ? "Wireless DPI: inactive preset 3, 1,600 or 2,400 DPI. Use USB for other DPI settings." : "Only inactive presets can be edited. Wired polling: inactive preset 3 only.";
+    pollingCaption.textContent = "Edit " + (isReceiver() ? "2.4GHz" : "wired") + " polling for Preset 3.";
+    pollingSummary.textContent = "In use · Preset " + (snapshot.activeMode + 1) + " — " + pollingHz(snapshot)[snapshot.activeMode] + " Hz · " + bankLabel();
+    pollingPresetSummary.textContent = "Preset 3 is set to " + pollingHz(snapshot)[2] + " Hz." +
       (snapshot.activeMode === 2 ? " Switch to another preset on your mouse to edit this one." : "");
-    for (const {button, hz} of pollingButtons) button.setAttribute("aria-pressed", String(hz === polling.wiredHz[2]));
+    for (const {button, hz} of pollingButtons) button.setAttribute("aria-pressed", String(hz === pollingHz(snapshot)[2]));
   }
 
   function renderCapabilities(snapshot: Snapshot, capabilities: DpiCapabilities, preferredPreset: string) {
@@ -248,6 +277,7 @@ export function initializeMouseBridge(doc: Document = document, nav: Navigator =
     if (snapshot.firmware !== TESTED_FIRMWARE) throw new Error("Firmware not hardware-verified.");
     const slots = resolveConfiguredDpis(capabilities.info, capabilities.entries);
     const labels = slots.map(slot => slot.cpi.toLocaleString("en-US") + " DPI");
+    requireValidPresetIndices(snapshot,slots.length);
     dpiLabels = labels;
     const savedLabels = snapshot.indices.map(index => resolveModeDpi(slots, index).cpi.toLocaleString("en-US") + " DPI");
     dpiSummary.textContent = "In use · Preset " + (snapshot.activeMode + 1) + " — " + savedLabels[snapshot.activeMode];
@@ -255,15 +285,16 @@ export function initializeMouseBridge(doc: Document = document, nav: Navigator =
     diagnostics.textContent += " · DPI encoding " + capabilities.info.encoding +
       " · Configured sensor codes " + capabilities.info.configuredCodes.join(", ") +
       " · Supported CPI records " + capabilities.entries.length;
-    const inactive = snapshot.indices.map((_, index) => index).filter(index => index !== snapshot.activeMode);
+    const inactive = snapshot.indices.map((_, index) => index).filter(index => canEditDpi(snapshot,index));
+    const editableSlots = labels.map((label,i)=>({label,i:i+1})).filter(({i})=>!isReceiver()||i===2||i===3);
     friendlyMode.replaceChildren(...inactive.map(index => new Option("Preset " + (index + 1) + " — " + savedLabels[index], String(index))));
     if (inactive.some(index => String(index) === preferredPreset)) friendlyMode.value = preferredPreset;
-    friendlyLevel.replaceChildren(...labels.map((label, i) => new Option(label, String(i + 1))));
-    dpiButtons = labels.map((label, i) => {
+    friendlyLevel.replaceChildren(...editableSlots.map(({label,i}) => new Option(label, String(i))));
+    dpiButtons = editableSlots.map(({label,i}) => {
       const button = doc.createElement("button");
       button.type = "button";
       button.textContent = label;
-      button.value = String(i + 1);
+      button.value = String(i);
       button.addEventListener("click", () => {
         if (busy || !current || friendly.hidden) return;
         stageDpi(Number(friendlyMode.value), Number(button.value));
@@ -272,16 +303,17 @@ export function initializeMouseBridge(doc: Document = document, nav: Navigator =
     });
     dpiChoices.replaceChildren(...dpiButtons);
     mode.replaceChildren(...inactive.map(index => new Option("Mode " + (index + 1) + " — index " + snapshot.indices[index], String(index))));
-    level.replaceChildren(...labels.map((label, i) => new Option("Index " + (i + 1) + " — " + label, String(i + 1))));
+    level.replaceChildren(...editableSlots.map(({label,i}) => new Option("Index " + i + " — " + label, String(i))));
     current = snapshot;
-    controls.hidden = friendly.hidden = false;
+    controls.hidden = friendly.hidden = inactive.length === 0;
+    if(!inactive.length && isReceiver()) dpiSummary.textContent += " · Read only. Use USB for other DPI settings.";
     pollingControls.hidden = snapshot.activeMode === 2;
     syncDpiSelection();
     syncPollingSelection();
   }
 
   async function readAndRender(selected: HIDDevice, preferredPreset = "", expected?: Snapshot, expectedLabels?: string[]) {
-    const snapshot = await readA9(selected);
+    const snapshot = await readSettings(selected,expected);
     if (selected !== device) return false;
     if (expected && (snapshot.modelId !== expected.modelId || snapshot.firmware !== expected.firmware ||
       !snapshot.raw.every((value, index) => value === expected.raw[index]))) {
@@ -289,7 +321,7 @@ export function initializeMouseBridge(doc: Document = document, nav: Navigator =
     }
     render(snapshot);
     try {
-      const capabilities = await readA9DpiCapabilities(selected);
+      const capabilities = isReceiver(selected) ? receiverDisplayCapabilities(selected,snapshot) : await readCapabilities(selected,snapshot);
       if (selected !== device) return false;
       if (expectedLabels && resolveConfiguredDpis(capabilities.info, capabilities.entries)
         .map(slot => slot.cpi.toLocaleString("en-US") + " DPI").join("|") !== expectedLabels.join("|")) {
@@ -298,6 +330,9 @@ export function initializeMouseBridge(doc: Document = document, nav: Navigator =
       renderCapabilities(snapshot, capabilities, preferredPreset);
     } catch (error) {
       if (selected !== device) return false;
+      if(error instanceof Error&&error.message.startsWith("Invalid saved DPI:")){
+        reportFailure(error,false);return false;
+      }
       const detail = diagnostics.textContent;
       clearSettings();
       diagnostics.textContent = detail + " · " + String(error);
@@ -313,28 +348,34 @@ export function initializeMouseBridge(doc: Document = document, nav: Navigator =
     const detail = error instanceof Error ? error.message : String(error);
     clearSettings();
     diagnostics.textContent = detail;
-    if (/^UNCERTAIN:|^Change failed; restoration could not be verified|Restoration was not attempted/.test(detail)) {
+    if (detail.startsWith("Invalid saved DPI:")) {
+      show("error","Recovery needed",detail);
+      dpiSummary.textContent="A saved DPI value is invalid. All setting changes are blocked.";
+    } else if (detail.startsWith("Backup unavailable:")) {
+      show("error","Backup unavailable","No change was sent. Enable local storage and refresh before editing.");
+    } else if (detail.startsWith("UNCERTAIN:")) {
       show("error", "Check settings", "The change could not be confirmed. Stop changing settings. Reconnect and refresh to inspect the saved value.");
-    } else if (detail.includes("original indices restored")) {
-      show("error", "Change reverted", "The change failed. Your original settings were restored. Refresh to continue.");
     } else if (/not hardware-verified|Unsupported device or descriptor/.test(detail)) {
-      show("unavailable", "Unsupported mouse", "This version supports the wired A9 Explorer V2 with firmware eb02.");
+      show("unavailable", "Unsupported mouse", "This version supports the verified A9 Explorer V2 and 2.4GHz receiver.");
     } else if (detail.includes("Settings changed")) {
       show("error", "Refresh needed", "Settings changed on the mouse. Refresh to see its current values.");
+    } else if (detail.includes("Wireless receiver did not reply")) {
+      show("error","Mouse not responding","Move the mouse to wake it, select 2.4G on the mouse, and refresh settings. Check that the USB receiver is connected.");
     } else if (detail.includes("Device busy")) {
       show("error", "Mouse busy", "Close any other mouse utility or MouseBridge tab, then refresh.");
     } else {
       show("error", "Check connection", editing
-        ? "MouseBridge could not confirm the current setting. Check the USB cable and refresh."
-        : "Check the USB cable, close any other mouse utility, and connect again.");
+        ? "MouseBridge could not confirm the current setting. Check the cable or wake the wireless mouse and refresh."
+        : "Check the cable or receiver, wake your mouse, close other mouse utilities, and connect again.");
     }
   }
 
   resetResult();
   clearSettings();
+  renderBackup();
   lock(false);
   if (available) {
-    show("ready", "Not connected", "Plug in your mouse, then choose Connect mouse.");
+    show("ready", "Not connected", "Connect by USB cable or 2.4GHz receiver, then choose Connect mouse.");
   } else {
     show("unavailable", "Browser unavailable", "Open this page in Chrome on macOS using HTTPS or a local preview.");
   }
@@ -344,25 +385,27 @@ export function initializeMouseBridge(doc: Document = document, nav: Navigator =
     resetResult();
     const preferredPreset = choose ? "" : friendlyMode.value;
     let selected: HIDDevice | undefined;
+    const previous = device;
     device = undefined;
     clearSettings();
     lock(true);
     show("busy", choose ? "Choose your mouse" : "Reading", choose
-      ? "Choose your USB mouse in the browser window."
+      ? "Choose your USB mouse or 2.4GHz receiver in the browser window."
       : "Reading settings from your mouse…");
     try {
       const devices = choose
-        ? await nav.hid.requestDevice({filters: [{vendorId: A9.vendorId, productId: A9.productId, usagePage: A9.usagePage, usage: A9.usage}]})
+        ? await nav.hid.requestDevice({filters: A9_DEVICE_FILTERS})
         : await nav.hid.getDevices();
       if (devices.length === 0) {
         show("ready", "Not connected", choose
           ? "No mouse selected. Choose Connect mouse when you’re ready."
-          : "Connect your mouse by USB, then choose Connect mouse.");
+          : "Connect your mouse by USB cable or receiver, then choose Connect mouse.");
         return;
       }
-      const matched = devices.filter(hasA9Configuration);
+      const matches = devices.filter(hasSupportedA9Configuration);
+      const matched = !choose && previous && matches.includes(previous) ? [previous] : matches;
       if (matched.length !== 1) {
-        show("error", "Check selection", "Choose one supported wired A9. Unplug any extra A9 mice and connect again.");
+        show("error", "Check selection", "Choose one supported A9 or 2.4GHz receiver. Disconnect the other connection and try again.");
         return;
       }
       device = selected = matched[0]!;
@@ -387,7 +430,7 @@ export function initializeMouseBridge(doc: Document = document, nav: Navigator =
   for (const {index, button} of pollingButtons) {
     button.addEventListener("click", () => {
       if (busy || completed || !current || pollingControls.hidden) return;
-      pendingPolling = index === parsePollingRates(current.raw).wiredIndices[2] ? undefined : index;
+      pendingPolling = index === pollingIndices(current)[2] ? undefined : index;
       syncPollingSelection();
     });
   }
@@ -401,11 +444,11 @@ export function initializeMouseBridge(doc: Document = document, nav: Navigator =
     const operations = [...pendingDpi.entries()].sort(([a], [b]) => a - b)
       .map(([preset, slot]) => ({
         label: describeDpi(preset, slot),
-        save: (expected: Snapshot) => setInactiveDpi(selected, expected, preset, slot)
+        save: (expected: Snapshot) => isReceiver(selected) ? setReceiverInactiveDpi(selected, expected, preset, slot) : setInactiveDpi(selected, expected, preset, slot)
       }));
     if (pendingPolling !== undefined) {
       const target = pendingPolling;
-      operations.push({label: describePolling(target), save: expected => setProvenInactiveWiredPolling(selected, expected, target)});
+      operations.push({label: describePolling(target), save: expected => isReceiver(selected) ? setReceiverInactivePolling(selected, expected, target) : setProvenInactiveWiredPolling(selected, expected, target)});
     }
     const verified: string[] = [];
     let attempted = false;
@@ -415,10 +458,23 @@ export function initializeMouseBridge(doc: Document = document, nav: Navigator =
     try {
       // Check the displayed DPI table before any write. Each existing setter
       // independently checks identity and the full baseline immediately before writing.
-      const capabilities = await readA9DpiCapabilities(selected);
+      const capabilities = await readCapabilities(selected,baseline);
       if (selected !== device || capabilities.modelId !== baseline.modelId || capabilities.firmware !== baseline.firmware ||
         resolveConfiguredDpis(capabilities.info, capabilities.entries).map(slot => slot.cpi.toLocaleString("en-US") + " DPI").join("|") !== labels.join("|")) {
         throw new Error("Settings changed. Read again.");
+      }
+      if(operations.length){
+        if(!isReceiver(selected)){
+          const fresh=await readSettings(selected);
+          if(selected!==device||!fresh.raw.every((v,i)=>v===baseline.raw[i]))
+            throw new Error("Settings changed. Read again.");
+          requireValidPresetIndices(fresh,resolveConfiguredDpis(capabilities.info,capabilities.entries).length);
+        }
+        // Persist a validated, human-readable snapshot before sending a setter.
+        // It contains no peer identifiers and is never a source of write commands.
+        const backup=createSettingsBackup(baseline,capabilities,isReceiver(selected)?"receiver":"wired");
+        saveSettingsBackup(backupStorage,backup);
+        renderBackup();
       }
       for (const operation of operations) {
         if (selected !== device) throw new Error("Mouse disconnected.");
@@ -434,7 +490,7 @@ export function initializeMouseBridge(doc: Document = document, nav: Navigator =
       }
       const saved = operations.length ? verified : [
         "Active sensitivity — " + labels[baseline.indices[baseline.activeMode]! - 1],
-        "Active wired polling — " + parsePollingRates(baseline.raw).wiredHz[baseline.activeMode] + " Hz"
+        "Active " + bankLabel() + " polling — " + pollingHz(baseline)[baseline.activeMode] + " Hz"
       ];
       show("connected", "Connected", operations.length ? "Your settings have been saved and verified." : "Your settings have been verified.");
       showResult(true, "You're all set!", (operations.length ? "Your settings have been saved and verified. " : "No changes were needed. Your current settings are verified. ") +
@@ -444,8 +500,7 @@ export function initializeMouseBridge(doc: Document = document, nav: Navigator =
       const lines = verified.map(label => "Verified at write: " + label);
       for (let i = verified.length; i < operations.length; i++) {
         const outcome = i === verified.length && attempted
-          ? (/^Change failed; original indices restored/.test(detail) ? "Restored" :
-             /^Settings changed|^Select an inactive mode|^Preset 3 is active/.test(detail) ? "Not written" : "Not confirmed")
+          ? (/^Settings changed|^Select an inactive mode|^Preset 3 is active|^Invalid saved DPI:/.test(detail) ? "Not written" : "Not confirmed")
           : "Not attempted";
         lines.push(outcome + ": " + operations[i]!.label);
       }
@@ -465,7 +520,8 @@ export function initializeMouseBridge(doc: Document = document, nav: Navigator =
     resetResult();
     selectTab(tabs[0]!);
     await connectMouse(false);
-    if (current) friendlyMode.focus();
+    if (current && !friendly.hidden) friendlyMode.focus();
+    else if (current) friendlyApply.focus();
     else if (!connect.hidden) connect.focus();
   });
   if (available) nav.hid.addEventListener("disconnect", event => {
@@ -473,7 +529,7 @@ export function initializeMouseBridge(doc: Document = document, nav: Navigator =
     device = undefined;
     clearSettings();
     lock(busy);
-    show("ready", "Disconnected", "Mouse disconnected. Plug it in again and refresh settings.");
+    show("ready", "Disconnected", "Mouse disconnected. Reconnect the cable or receiver and refresh settings.");
   });
   return {clearSettings};
 }

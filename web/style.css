@@ -8,6 +8,9 @@
   --muted: #465973;
   --line: #d5dfed;
   --navy: #153557;
+  --commit: #f59e0b;
+  --commit-hover: #e99508;
+  --commit-ink: #10233f;
   --focus: #1371b8;
   --pad: clamp(19px, 3.9vw, 42px);
 }
@@ -187,19 +190,41 @@ a { color: #2a547e; text-underline-offset: 3px; }
 .guide-option { background: #f4f8fd; border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
 .guide-option strong { font-size: .94rem; }
 .guide-option p { color: var(--muted); font-size: .86rem; line-height: 1.6; margin-top: 6px; }
-.preset-overview { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 9px; margin-top: 18px; }
-.preset-item { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 13px; border: 1px solid var(--line); border-radius: 11px; background: #f5f8fc; }
-.preset-item[data-active=true] { border-color: #5684b4; background: #eaf2ff; }
-.preset-item strong { font-size: .93rem; }
-.preset-item span { color: var(--ink); font-size: .9rem; }
-.preset-item small { color: var(--muted); font-size: .79rem; line-height: 1.45; }
-.preset-item[data-active=true] small { color: #244d78; font-weight: 650; }
-.preset-draft { color: #244d78 !important; overflow-wrap: anywhere; }
+.saved-presets { margin: 0 0 26px; padding: 20px var(--pad); background: #eaf0f7; border-block: 1px solid var(--line); border-radius: 10px; }
+.saved-heading { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 6px 14px; }
+.saved-heading h2 { font-size: 1.12rem; letter-spacing: -.02em; }
+.readonly-label { font-size: .79rem; color: var(--muted); font-weight: 600; }
+.preset-overview { display: grid; margin-top: 14px; }
+.preset-item { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr) minmax(0,1.5fr) minmax(60px,.65fr); gap: 8px 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid #d4dfed; }
+.preset-item:last-child { border-bottom: 0; }
+.preset-item strong { font-size: .92rem; }
+.preset-item span { color: var(--ink); font-size: .89rem; font-variant-numeric: tabular-nums; }
+.preset-item small { justify-self: end; font-size: .79rem; color: var(--muted); }
+.preset-item[data-active=true] small { color: #12563c; font-weight: 700; }
+.saved-presets .guide-tip { margin-top: 8px; font-size: .82rem; }
+.editor-heading { margin: 4px 4px 0; font-size: 1.2rem; }
+.editor-note { margin: 5px 4px 18px; font-size: .87rem; color: var(--muted); }
+#friendly-apply { background: var(--commit); border-color: #b66d04; color: var(--commit-ink); }
+#friendly-apply:hover:enabled { background: var(--commit-hover); }
+.finish-panel { background: #f7faff; }
+.finish-panel h2 { font-size: 1.22rem; }
+.finish-panel:has(#friendly-apply[data-pending=true]) { border-color: #c1cfe1; }
 @media (max-width: 680px) {
-  .preset-overview { grid-template-columns: repeat(2,minmax(0,1fr)); }
-  .guide-option { padding: 13px; }
+  .saved-presets { padding: 16px; }
+  .preset-item { grid-template-columns: minmax(0,1fr) minmax(0,1fr) minmax(0,1.3fr) auto; gap: 6px; }
+  .preset-item span, .preset-item strong { font-size: .81rem; }
+  .preset-item small { font-size: .75rem; }
+  .guide-option { padding: 10px 12px; }
 }
-@media (max-width: 440px) { .setting-guide { grid-template-columns: 1fr; } }
+@media (max-width: 440px) {
+  .setting-guide { grid-template-columns: 1fr; gap: 6px; }
+  .choices, .dpi-choices { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .preset-item { grid-template-columns: minmax(0,1fr) auto; gap: 2px 12px; }
+  .preset-item strong { grid-column: 1; grid-row: 1; }
+  .preset-item small { grid-column: 2; grid-row: 1; }
+  .preset-item span:nth-child(2) { grid-column: 1; grid-row: 2; }
+  .preset-item span:nth-child(3) { grid-column: 2; grid-row: 2; text-align: right; }
+}
 
 .compatibility-note { margin: 0 0 28px; color: var(--muted); font-size: .9rem; line-height: 1.6; }
 .compatibility-note a { margin-left: 8px; }
@@ -210,3 +235,5 @@ a { color: #2a547e; text-underline-offset: 3px; }
 .support-link:hover { background: #234b74; }
 .support-email { grid-column: 1/-1; overflow-wrap: anywhere; }
 @media (max-width: 680px) { .support-request { grid-template-columns: 1fr; } .support-link { justify-self: start; } .compatibility-note a { margin-left: 0; } }
+
+.backup-summary { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .82rem; line-height: 1.5; }

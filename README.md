@@ -2,11 +2,11 @@
 
 ![MouseBridge. A wired mouse connects to a Mac through a cable shaped like a bridge.](web/assets/banner.webp)
 
-**MouseBridge is browser-only: there is nothing to install and no account to create.** Connect a supported mouse by USB, open the Web app in a compatible browser, and grant access when prompted. Device traffic stays between the browser and the mouse; MouseBridge has no telemetry.
+**MouseBridge is browser-only: there is nothing to install and no account to create.** Connect a supported mouse by USB cable or its 2.4GHz USB receiver, open the Web app in a compatible browser, and grant access when prompted. Device traffic stays between the browser and the mouse; MouseBridge has no telemetry.
 
 MouseBridge solves a narrow problem: inspect and, only where physically proven, configure supported mouse settings without a proprietary vendor driver. Chrome on macOS is the only physically tested browser/platform combination. Chromium browsers with WebHID may work over HTTPS or loopback, but they are not release-tested; Safari and Firefox do not expose the required WebHID interface. Mobile browsers and non-macOS platforms are unsupported.
 
-**v0.1.0 — Web Only.** Adjust sensitivity and wired polling on the supported INPHIC A9. No download, driver, or account is needed.
+**Web Only.** Adjust sensitivity and polling on the supported INPHIC A9 via USB cable or its 2.4GHz receiver. No download, driver, or account is needed. Bluetooth configuration is not supported.
 
 **[Open MouseBridge](https://hkalbertkim.github.io/MouseBridge/)**
 
@@ -27,10 +27,10 @@ MouseBridge solves a narrow problem: inspect and, only where physically proven, 
 ## Getting started
 
 1. Open MouseBridge in Chrome on macOS.
-2. Connect the supported A9 by USB and close any vendor mouse utility.
-3. Select **Connect mouse**. Choose the mouse in Chrome’s device list and confirm. It may appear as **USB Gaming Mouse**.
-4. In **Performance**, choose an inactive preset and select a DPI. You can also select a wired polling rate for inactive preset 3. Your selections are not written yet.
-5. Review the changes and select **Save & Finish**. MouseBridge writes and verifies each change and performs a final read. Close the browser tab when **You’re all set!** appears. If any change cannot be confirmed, refresh and review the actual settings before trying again.
+2. Connect the A9 by USB cable or its 2.4GHz receiver. Use only one connection for setup, wake the mouse, and close any vendor mouse utility.
+3. Select **Connect mouse**. Choose the mouse in Chrome’s device list and confirm. It may appear as **USB Gaming Mouse** or **2.4G Wireless Receiver**.
+4. In **Performance**, choose a supported DPI and polling rate. USB supports inactive DPI presets; the receiver supports the verified 1,600/2,400 DPI pair on inactive preset 3. Polling is editable on inactive preset 3 in either connection. Your selections are not written yet.
+5. Review the changes and select **Save & Finish**. MouseBridge first saves a local reference backup, then writes and verifies each change and performs a final read. Close the browser tab when **You’re all set!** appears. If any change cannot be confirmed, refresh and review the actual settings before trying again.
 
 Buttons and lighting are not supported in v0.1.
 
@@ -42,19 +42,21 @@ The four presets are saved profiles on the mouse, not four fixed sensitivity val
 
 ## Support matrix
 
-| Device / feature | Supported | Evidence or limitation |
-| --- | --- | --- |
-| INPHIC A9 Explorer V2 `32c2:0024`, model `00710107`, firmware `eb02`: identity/settings reads | Web only | Physically verified in Chrome on macOS; exact interface identity required |
-| A9 inactive-mode DPI slot selection | Web only | Six-slot physical change/readback/restoration passed; strict identity and byte-level gates |
-| A9 buttons or lighting | No | Controls are disabled; no physically verified A9 read/write semantics |
-| A9 wired inactive preset 3 polling configuration | Web only; 125/250/500/1000 Hz configured values | Exact `eb02` physical `1000 → 125/250/500 → 1000` target/readback/restore and fresh-session baseline proof; active preset and radio writes are excluded |
-| A9 firmware operations | No | Intentionally absent |
-| Other A9 models/firmware | No | Browser stops after identity; no settings traffic or controls follow |
-| IN9 buttons, lighting, DPI, device settings, macros, key codes, and framing | Offline codecs only | Ported from vendored MIT sources with deterministic fixtures; no independent hardware claim and no A9 routing |
+INPHIC A9 Explorer V2, device-reported model `00710107`, firmware `eb02`. Tested in Chrome on macOS.
 
-For the exact A9 model `00710107` on firmware `eb02`, the browser resolves six configured DPI levels: 800, 1600, 2400, 3200, 4800, and 12800. DPI and polling edits are limited to inactive presets: the active preset cannot be changed. Every edit re-reads identity and the complete settings baseline, bounds the target to physically proven values, and checks readback. Unknown or changed identity fails closed. Buttons, lighting, firmware operations, radio settings, active-mode writes, other A9 identities, and all IN9 hardware access are unavailable.
+| Feature | USB cable | 2.4GHz receiver | Bluetooth |
+| --- | --- | --- | --- |
+| Read four saved presets | Yes | Yes | No |
+| DPI editing | Inactive presets, all six reported slots | Inactive preset 3: 1,600 ↔ 2,400 DPI | No |
+| Polling rate editing | Inactive preset 3 | Inactive preset 3 | No |
+| Configured polling choices | 125 / 250 / 500 / 1000 Hz | 125 / 250 / 500 / 1000 Hz | No |
+| Buttons, lighting, firmware | No | No | No |
 
-Polling values are configured protocol fields, not measured report timing. On exact A9 firmware `eb02`, Performance can change only wired preset 3 (zero-based 2), only while inactive, and only among the physically proven configured values 125, 250, 500 and 1000 Hz. Each action requires unchanged fresh identity and all 31 baseline bytes, derives both complete banks from that baseline, sends one target, and requires exact identity-gated readback. Uncertain outcomes stop without retry. Radio, other presets, and active-mode writes remain unavailable.
+The USB interface is `32c2:0024`. The receiver is `32c2:0027`, model `01660004`, firmware `0902`. Other models and firmware are unsupported. IN9 codecs are offline regression fixtures only.
+
+All four DPI presets are readable. Six device-reported slots are 800, 1600, 2400, 3200, 4800 and 12800 DPI. For the receiver, use the USB cable for DPI changes outside the physically tested preset 3 transition. Switch presets on the mouse, then refresh if the preset to edit is active.
+
+Each edit verifies the identity and complete saved settings, applies a bounded change and verifies readback. The receiver preserves the wired polling bank when editing its wireless bank. An uncertain write stops without retrying or automatically restoring the previous values. Invalid saved DPI indices block all settings changes. The last pre-change backup stays in this browser, contains only settings values, and is never automatically applied. The backup is for reference, not a unique device identity or an automatic repair. If you see **Recovery needed**, connect by USB, keep the existing backup, and request support. Active-preset switching through software is disabled. The displayed polling rates are configured values, not measured report frequency. Bluetooth direct configuration and USB-to-Bluetooth DPI persistence have not been established.
 
 <br />
 

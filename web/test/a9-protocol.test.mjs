@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {parseModel,parseSettings,parsePollingRates,parseDpiInfo,parseDpis,resolveConfiguredDpis,resolveModeDpi,dpiFrame,readA9,readA9DpiCapabilities,setInactiveDpi,setProvenInactiveWiredPolling} from "../dist/a9-protocol.js";
+import {parseModel,parseSettings,parsePollingRates,parseDpiInfo,parseDpis,resolveConfiguredDpis,resolveModeDpi,dpiFrame,requireValidPresetIndices,readA9,readA9DpiCapabilities,setInactiveDpi,setProvenInactiveWiredPolling} from "../dist/a9-protocol.js";
 import {pollingFrame,buildInactivePollingChange,pollingReadbackMatches} from "../dist/a9-polling-offline.js";
 const model=Uint8Array.from([33,0,0,0,0,0,0,0,0,0,0,0,0,0,113,1,7,235,2,0,4,66,89,75,67,45,86,49,48,0,0]);
 const info=Uint8Array.from([32,0,131,243,242,242,242,67,0,19,7,18,18,1,0,108,100,0,0,0,0,0,2,3,62,235,7,241,228,4,235]);
@@ -110,12 +110,16 @@ test("unknown firmware blocks every command after identity",async()=>{
   assert.deepEqual(d.frames.map(frame=>frame[0]),[0x21]);
 });
 test("change/read/restore inactive mode",async()=>{const d=new Device();const b=await readA9(d);const c=await setInactiveDpi(d,b,1,3);assert.deepEqual(c.indices,[3,3,2,2]);const a=await setInactiveDpi(d,c,1,2);assert.deepEqual(a.raw,b.raw);});
-test("fresh capabilities permit an inactive preset to select any of six physical slots",async()=>{const d=new Device();const b=await readA9(d);d.frames=[];const c=await setInactiveDpi(d,b,1,6);assert.deepEqual(c.indices,[3,6,2,2]);assert.deepEqual(d.frames.slice(0,5).map(f=>f[0]),[0x21,0x20,0x22,0x23,0x20]);assert.equal(d.frames[4][2],0x0f);});
+test("fresh capabilities permit an inactive preset to select any of six physical slots",async()=>{const d=new Device();const b=await readA9(d);d.frames=[];const c=await setInactiveDpi(d,b,1,6);assert.deepEqual(c.indices,[3,6,2,2]);assert.deepEqual(d.frames.slice(0,7).map(f=>f[0]),[0x21,0x20,0x22,0x23,0x21,0x20,0x20]);assert.equal(d.frames[6][2],0x0f);});
 test("active mode and invalid supported-slot inputs are blocked before a setter",async()=>{for(const [mode,index,message] of [[0,2,/inactive/],[1,0,/reported/],[1,7,/reported/],[1,2.5,/reported/]]){const d=new Device();const b=await readA9(d);d.frames=[];await assert.rejects(setInactiveDpi(d,b,mode,index),message);assert.equal(d.frames.filter(f=>f[2]===15).length,0);}});
 test("stale snapshot blocked",async()=>{const d=new Device();const b=await readA9(d);d.settings[4]=243;await assert.rejects(setInactiveDpi(d,b,2,3),/changed/);assert.equal(d.frames.filter(f=>f[2]===15).length,0);});
-test("firmware identity change warns that write state is uncertain and stops before restore",async()=>{const d=new Device();const b=await readA9(d);d.firmwareAfterWrite=3;await assert.rejects(setInactiveDpi(d,b,1,3),/identity could not be freshly verified.*Restoration was not attempted.*Reconnect and read settings/s);assert.equal(d.frames.filter(f=>f[2]===15).length,1);});
-test("identity timeout after write never sends an unverified restore",async()=>{const d=new Device();const b=await readA9(d);d.dropIdentityAfterWrite=true;await assert.rejects(setInactiveDpi(d,b,1,3),/identity could not be freshly verified.*Restoration was not attempted/s);assert.equal(d.frames.filter(f=>f[2]===15).length,1);assert.equal(d.opened,false);});
-test("failed readback re-verifies identity before restore",async()=>{const d=new Device();const b=await readA9(d);d.ignoreWrite=true;d.frames=[];await assert.rejects(setInactiveDpi(d,b,1,3),/restored/);assert.deepEqual(d.settings,b.raw);const setters=d.frames.map((f,i)=>f[2]===15?i:-1).filter(i=>i>=0);assert.equal(setters.length,2);assert.equal(d.frames[setters[1]-1][0],0x21);assert.equal(d.opened,false);});
+test("firmware identity change stops after exactly one DPI write",async()=>{const d=new Device();const b=await readA9(d);d.firmwareAfterWrite=3;await assert.rejects(setInactiveDpi(d,b,1,3),/UNCERTAIN: DPI change.*not retry or restore automatically.*Firmware not hardware-verified/s);assert.equal(d.frames.filter(f=>f[2]===15).length,1);});
+test("identity timeout after write never sends an unverified restore",async()=>{const d=new Device();const b=await readA9(d);d.dropIdentityAfterWrite=true;await assert.rejects(setInactiveDpi(d,b,1,3),/UNCERTAIN: DPI change.*not retry or restore automatically.*timeout/s);assert.equal(d.frames.filter(f=>f[2]===15).length,1);assert.equal(d.opened,false);});
+test("failed DPI readback preserves baseline when write ignored and never sends a second setter",async()=>{
+ const d=new Device(),b=await readA9(d);d.ignoreWrite=true;d.frames=[];
+ await assert.rejects(setInactiveDpi(d,b,1,3),/UNCERTAIN: DPI change.*Readback mismatch/);
+ assert.deepEqual(d.settings,b.raw);assert.equal(d.frames.filter(f=>f[2]===15).length,1);assert.equal(d.opened,false);
+});
 test("untested firmware blocks writes before settings read",async()=>{const d=new Device();d.model[18]=3;await assert.rejects(readA9(d),/Firmware not/);assert.deepEqual(d.frames.map(frame=>frame[0]),[0x21]);});
 test("full fresh baseline detects unrelated settings changes before capability or setter traffic",async()=>{const d=new Device();const b=await readA9(d);d.settings[10]^=1;d.frames=[];await assert.rejects(setInactiveDpi(d,b,1,3),/changed/);assert.deepEqual(d.frames.map(f=>f[0]),[0x21,0x20]);assert.equal(d.frames.filter(f=>f[2]===15).length,0);});
 test("proven production polling derives both banks and verifies every physically proven target",async()=>{for(const [target,packed] of [[0,48],[1,112],[2,176],[3,240]]){const d=new Device();if(target===3)d.settings[5]=(d.settings[5]&63)|(2<<6);const b=await readA9(d);d.frames=[];const after=await setProvenInactiveWiredPolling(d,b,target);assert.equal(parsePollingRates(after.raw).wiredIndices[2],target);const writes=d.frames.filter(f=>f[2]===240);assert.equal(writes.length,1);assert.deepEqual(writes[0].slice(3,7),[240,240,packed,240]);}});
@@ -123,3 +127,40 @@ test("production polling blocks stale baseline, active preset, invalid target, a
 test("production polling timeout and target mismatch stop without retry",async()=>{for(const configure of [d=>{d.timeoutPolling=true;},d=>{d.pollingMismatch=true;}]){const d=new Device();const b=await readA9(d);configure(d);d.frames=[];await assert.rejects(setProvenInactiveWiredPolling(d,b,2),/UNCERTAIN/);assert.equal(d.frames.filter(f=>f[2]===240).length,1);}});
 test("production polling identity change stops without retry",async()=>{const d=new Device();const b=await readA9(d);d.firmwareAfterWrite=3;d.frames=[];await assert.rejects(setProvenInactiveWiredPolling(d,b,2),/UNCERTAIN/);assert.equal(d.frames.filter(f=>f[2]===240).length,1);});
 test("production polling session-close failure after write is uncertain and does not retry",async()=>{const d=new Device();const b=await readA9(d);d.closeFailureAfterPolling=true;d.frames=[];await assert.rejects(setProvenInactiveWiredPolling(d,b,2),/UNCERTAIN: polling transaction failed after the write/);assert.equal(d.frames.filter(f=>f[2]===240).length,1);});
+
+test("invalid slot zero or seven in any saved preset blocks all wired setters",async()=>{
+ for(const slot of [0,7])for(let p=0;p<4;p++){
+  const d=new Device();d.settings[3+p]=(d.settings[3+p]&0xf8)|slot;
+  const b=await readA9(d);assert.equal(b.indices[p],slot);
+  assert.throws(()=>requireValidPresetIndices(b),new RegExp("Invalid saved DPI: Preset "+(p+1)));
+  await assert.rejects(setInactiveDpi(d,b,1,3),/Invalid saved DPI/);
+  await assert.rejects(setProvenInactiveWiredPolling(d,b,2),/Invalid saved DPI/);
+  assert.equal(d.frames.filter(f=>f[2]!==0).length,0);
+ }
+ assert.throws(()=>dpiFrame([0,6,3,2]),/Invalid DPI/);
+ assert.throws(()=>dpiFrame([4,7,3,2]),/Invalid DPI/);
+});
+test("all saved slots must exist in actual capability table before either wired setter",async()=>{
+ const d=new Device();d.settings[4]=(d.settings[4]&0xf8)|6;
+ d.dpiInfo[7]=255;
+ const b=await readA9(d);
+ await assert.rejects(setInactiveDpi(d,b,1,3),/Invalid saved DPI/);
+ await assert.rejects(setProvenInactiveWiredPolling(d,b,2),/Invalid saved DPI/);
+ assert.equal(d.frames.filter(f=>f[2]!==0).length,0);
+});
+test("fresh baseline change during capability query blocks wired DPI and polling",async()=>{
+ for(const write of [setInactiveDpi,setProvenInactiveWiredPolling]){
+  const d=new Device(),b=await readA9(d),original=d.sendReport.bind(d);
+  d.sendReport=async(id,f)=>{await original(id,f);if(f[0]===0x23)d.settings[10]^=1;};
+  await assert.rejects(write===setInactiveDpi?write(d,b,1,3):write(d,b,2),/Settings changed/);
+  assert.equal(d.frames.filter(f=>f[2]!==0).length,0);
+ }
+});
+test("post-write capability change remains uncertain and never repeats a wired setter",async()=>{
+ for(const write of [setInactiveDpi,setProvenInactiveWiredPolling]){
+  const d=new Device(),b=await readA9(d),original=d.sendReport.bind(d);
+  d.sendReport=async(id,f)=>{await original(id,f);if(f[2]===15||f[2]===240)d.dpiInfo[19]^=1;};
+  await assert.rejects(write===setInactiveDpi?write(d,b,1,3):write(d,b,2),/UNCERTAIN:.*DPI table changed/);
+  assert.equal(d.frames.filter(f=>f[2]!==0).length,1);
+ }
+});
