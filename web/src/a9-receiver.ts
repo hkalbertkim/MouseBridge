@@ -1,5 +1,5 @@
 import {A9_RECEIVER,hasA9ReceiverConfiguration} from "./devices.js";
-import {parseModel,parseSettings,parseDpiInfo,parseDpis,resolveConfiguredDpis,dpiFrame,TESTED_MODEL,TESTED_FIRMWARE,type Snapshot,type DpiCapabilities,type Indices,type ProvenPollingIndex} from "./a9-protocol.js";
+import {parseModel,parseSettings,parseDpiInfo,parseDpis,resolveConfiguredDpis,dpiFrame,requireValidPresetIndices,TESTED_MODEL,TESTED_FIRMWARE,type Snapshot,type DpiCapabilities,type Indices,type ProvenPollingIndex} from "./a9-protocol.js";
 import {buildInactivePollingChange,pollingReadbackMatches} from "./a9-polling-offline.js";
 
 const RECEIVER_MODEL=0x01660004,RECEIVER_FIRMWARE=0x0902;
@@ -24,7 +24,6 @@ interface Session {
   identity:()=>Promise<Uint8Array>;
   settings:()=>Promise<Snapshot>;
   capabilities:()=>Promise<Cap>;
-  writeActiveMode:(mode:number)=>Promise<Uint8Array>;
   writeDpi:(indices:Indices)=>Promise<Uint8Array>;
   writePolling:(frame:Uint8Array)=>Promise<Uint8Array>;
 }
@@ -87,18 +86,13 @@ async function sessionOnce<T>(d:HIDDevice,work:(s:Session)=>Promise<T>){
       if(!equal(slots.map(x=>x.cpi),[800,1600,2400,3200,4800,12800]))throw Error("Wireless DPI table not hardware-verified.");
       return {modelId:TESTED_MODEL,firmware:TESTED_FIRMWARE,info,entries,table};
     };
-    const writeActiveMode=(mode:number)=>{
-      if(!Number.isInteger(mode)||mode<0||mode>3)throw Error("Invalid preset.");
-      const frame=new Uint8Array(15);frame[0]=0x60;frame[1]=0x20|mode;
-      return exchange(frame);
-    };
     const writeDpi=(indices:Indices)=>{
       const frame=dpiFrame(indices).slice(0,15);frame[0]=0x60;return exchange(frame);
     };
     const writePolling=(payload:Uint8Array)=>{
       const frame=payload.slice(0,15);frame[0]=0x60;return exchange(frame);
     };
-    return await work({identity,settings,capabilities,writeActiveMode,writeDpi,writePolling});
+    return await work({identity,settings,capabilities,writeDpi,writePolling});
   }finally{if(opened)await d.close()}
 }
 function remember(snapshot:Snapshot,device:HIDDevice,peer:Uint8Array,cap:Cap){
@@ -119,7 +113,7 @@ function checkPeer(peer:Uint8Array,b:Binding){
 function checkSnapshot(s:Snapshot,b:Binding){
   if(!equal(s.raw,b.raw))throw Error("Settings changed. Read again.");
 }
-function slotsValid(s:Snapshot){if(s.indices.some(v=>v<1||v>6))throw Error("Unsupported wireless DPI index.");}
+function slotsValid(s:Snapshot){requireValidPresetIndices(s,6);}
 export function canEditReceiverDpi(snapshot:Snapshot,mode:number,index?:number){
   return mode===2&&snapshot.activeMode!==2&&[2,3].includes(snapshot.indices[2])&&(index===undefined||index===2||index===3);
 }
@@ -142,7 +136,7 @@ export function receiverDisplayCapabilities(d:HIDDevice,expected:Snapshot):DpiCa
 export async function readReceiverDpiCapabilities(d:HIDDevice,expected:Snapshot){
   const b=binding(d,expected);
   return session(d,async s=>{
-    checkPeer(await s.identity(),b);checkSnapshot(await s.settings(),b);
+    checkPeer(await s.identity(),b);const before=await s.settings();checkSnapshot(before,b);slotsValid(before);
     const cap=await s.capabilities();checkCap(cap,b);
     checkPeer(await s.identity(),b);checkSnapshot(await s.settings(),b);
     return cap;
@@ -183,31 +177,3 @@ async function change(d:HIDDevice,expected:Snapshot,kind:"dpi"|"radio",mode:numb
 }
 export function setReceiverInactiveDpi(d:HIDDevice,expected:Snapshot,mode:number,index:number){return change(d,expected,"dpi",mode,index);}
 export function setReceiverInactivePolling(d:HIDDevice,expected:Snapshot,index:ProvenPollingIndex){return change(d,expected,"radio",2,index);}
-
-// Local hardware QA only. The vendor's SetMode call supplies 0x20 | mode
-// and a zero secondary selector. Physical proof is required before release.
-// Readbacks must differ only in the two active-mode bits; no automatic replay.
-export async function setExperimentalReceiverActivePreset(d:HIDDevice,expected:Snapshot,target:number){
-  if(!Number.isInteger(target)||target<0||target>3)throw Error("Invalid preset.");
-  const b=binding(d,expected);
-  let sent=false;
-  try{
-    return await session(d,async s=>{
-      checkPeer(await s.identity(),b);
-      const before=await s.settings();checkSnapshot(before,b);slotsValid(before);
-      const cap=await s.capabilities();checkCap(cap,b);
-      if(before.activeMode===target)return remember(before,d,b.peer,cap);
-      checkPeer(await s.identity(),b);checkSnapshot(await s.settings(),b);
-      const desired=before.raw.slice();desired[1]=(desired[1]!&0xfc)|target;
-      sent=true;await s.writeActiveMode(target);
-      checkPeer(await s.identity(),b);
-      const after=await s.settings(),afterCap=await s.capabilities();
-      checkCap(afterCap,b);
-      if(!equal(after.raw,desired)||after.activeMode!==target)throw Error("Active preset readback mismatch.");
-      return remember(after,d,b.peer,afterCap);
-    },()=>!sent);
-  }catch(e){
-    if(sent)throw Error("UNCERTAIN: Active preset change could not be fully verified. Stop; do not retry. "+String(e));
-    throw e;
-  }
-}

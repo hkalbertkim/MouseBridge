@@ -1,0 +1,14 @@
+{
+  "dependencies": {
+    "web/src/a9-protocol.ts": ["web/test/a9-protocol.test.mjs", "web/test/a9-receiver.test.mjs", "web/test/a9-backup.test.mjs", "web/test/ui-regression.test.mjs"],
+    "web/src/a9-receiver.ts": ["web/test/a9-receiver.test.mjs", "web/test/ui-regression.test.mjs"],
+    "web/src/a9-backup.ts": ["web/test/a9-backup.test.mjs", "web/test/ui-regression.test.mjs"],
+    "web/src/devices.ts": ["web/test/devices.test.mjs", "web/test/a9-receiver.test.mjs", "web/test/ui-regression.test.mjs"],
+    "web/src/main.ts": ["web/test/ui-regression.test.mjs"],
+    "web/index.html": ["web/test/ui-regression.test.mjs", "web/test/brand-assets.test.mjs"],
+    "web/style.css": ["web/test/ui-regression.test.mjs", "web/test/brand-assets.test.mjs"],
+    "web/package.json": ["web/test/a9-protocol.test.mjs", "web/test/a9-receiver.test.mjs", "web/test/a9-backup.test.mjs", "web/test/ui-regression.test.mjs", "qa/a9-bluetooth/inspect.test.mjs", "qa/a9-polling/core.test.mjs"],
+    "qa/a9-bluetooth/index.html": ["qa/a9-bluetooth/inspect.test.mjs"],
+    "qa/a9-bluetooth/inspect.mjs": ["qa/a9-bluetooth/inspect.test.mjs"]
+  }
+}

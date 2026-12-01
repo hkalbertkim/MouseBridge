@@ -56,3 +56,12 @@ test("permission cancellation or unavailable browser does not open a session",as
  await assert.rejects(inspectA9Bluetooth(undefined),/unavailable/);
  await assert.rejects(inspectA9Bluetooth({async requestDevice(){throw Error("cancelled")}}),/cancelled/);
 });
+
+
+test("Bluetooth QA page exposes only the read-only diagnostic",async()=>{
+ const {readFileSync}=await import("node:fs");
+ const html=readFileSync(new URL("./index.html",import.meta.url),"utf8");
+ assert.match(html,/inspectA9Bluetooth/);
+ assert.match(html,/No settings, pairing, or firmware commands/);
+ assert.doesNotMatch(html,/writeValue|sendReport|requestPort/);
+});

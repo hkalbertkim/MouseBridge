@@ -82,8 +82,17 @@ export function resolveModeDpi(configured:readonly DpiEntry[],index:number):DpiE
   if(!Number.isInteger(index)||index<1||index>configured.length)throw new Error("DPI slot index is out of range.");
   return configured[index-1]!;
 }
+// Raw reads remain available for diagnosis; all writes require every saved
+// preset to reference a valid, reported DPI slot. Do not repair by guessing.
+export function requireValidPresetIndices(s:Snapshot,slotCount:number=6) {
+  const raw=parseSettings(s.raw);
+  if(raw.activeMode!==s.activeMode||raw.indices.some((v,i)=>v!==s.indices[i])||s.indices.length!==4)
+    throw new Error("Settings changed. Snapshot fields do not match the raw reply.");
+  const bad=s.indices.flatMap((v,i)=>Number.isInteger(v)&&v>=1&&v<=Math.min(6,slotCount)?[]:[`Preset ${i+1} (index ${v})`]);
+  if(bad.length)throw new Error("Invalid saved DPI: "+bad.join(", ")+". All changes are blocked. Connect by USB and request recovery.");
+}
 export function dpiFrame(indices:Indices) {
-  if(indices.length!==4 || indices.some(v=>!Number.isInteger(v)||v<0||v>7)) throw new Error("Invalid DPI indices.");
+  if(indices.length!==4 || indices.some(v=>!Number.isInteger(v)||v<1||v>6)) throw new Error("Invalid DPI indices.");
   const frame=new Uint8Array(31);frame[0]=0x20;frame[2]=0x0f;frame.set(indices,3);return frame;
 }
 const equal=(a:ArrayLike<number>,b:ArrayLike<number>)=>a.length===b.length && Array.from(a).every((v,i)=>v===b[i]);
@@ -146,36 +155,31 @@ export function readA9DpiCapabilities(device:HIDDevice){
   });
 }
 export async function setInactiveDpi(device:HIDDevice, expected:Snapshot, mode:number, index:number){
-  return session(device,async exchange=>{
+  let sent=false;
+  try{return await session(device,async exchange=>{
     const before=await snapshot(exchange);
     if(before.modelId!==expected.modelId||before.firmware!==expected.firmware||!equal(before.raw,expected.raw))throw new Error("Settings changed. Read again.");
+    requireValidPresetIndices(before);
     if(!Number.isInteger(mode)||mode<0||mode>3||mode===before.activeMode)throw new Error("Select an inactive mode.");
     const dpiInfo=parseDpiInfo(await exchange(query(0x22)));
-    const supported=resolveConfiguredDpis(dpiInfo,parseDpis(await exchange(query(0x23)),dpiInfo.encoding));
-    if(!Number.isInteger(index)||index<1||index>supported.length)throw new Error("Select a DPI slot reported by this device.");
+    const table=await exchange(query(0x23));
+    const supported=resolveConfiguredDpis(dpiInfo,parseDpis(table,dpiInfo.encoding));
+    requireValidPresetIndices(before,supported.length);
+    if(!Number.isInteger(index)||index<1||index>Math.min(6,supported.length))throw new Error("Select a DPI slot reported by this device.");
     const target=[...before.indices] as Indices;target[mode]=index;
     if(equal(target,before.indices))return before;
-    try {
-      await exchange(dpiFrame(target));
-      const after=await snapshot(exchange);
-      if(after.modelId!==before.modelId||after.firmware!==before.firmware||!settingsMatchTarget(after.raw,before.raw,target))throw new Error("Readback mismatch.");
-      return after;
-    }catch(error){
-      try {
-        const restoreIdentity=parseModel(await exchange(query(0x21)));
-        verifyIdentity(restoreIdentity,"settings");
-        if(restoreIdentity.modelId!==before.modelId||restoreIdentity.firmware!==before.firmware)throw new UnverifiedIdentityError("Device identity changed after the write.");
-      }catch{
-        throw new Error("Change command was sent, but device identity could not be freshly verified. Restoration was not attempted. Reconnect and read settings before retrying.");
-      }
-      try {
-        await exchange(dpiFrame(before.indices));
-        const restored=await snapshot(exchange);
-        if(restored.modelId!==before.modelId||restored.firmware!==before.firmware||!equal(restored.raw,before.raw))throw new Error("Restore mismatch.");
-      }catch{throw new Error("Change failed; restoration could not be verified. Reconnect and read settings before retrying.");}
-      throw new Error("Change failed; original indices restored. "+String(error));
-    }
-  });
+    const fresh=await snapshot(exchange);
+    if(!equal(fresh.raw,before.raw))throw new Error("Settings changed. Read again.");
+    sent=true;await exchange(dpiFrame(target));
+    const after=await snapshot(exchange);
+    requireValidPresetIndices(after,supported.length);
+    if(after.modelId!==before.modelId||after.firmware!==before.firmware||!settingsMatchTarget(after.raw,before.raw,target))throw new Error("Readback mismatch.");
+    if(!equal(await exchange(query(0x22)),dpiInfo.raw)||!equal(await exchange(query(0x23)),table))throw new Error("DPI table changed.");
+    return after;
+  });}catch(error){
+    if(sent)throw new Error("UNCERTAIN: DPI change could not be fully verified. Stop; do not retry or restore automatically. "+String(error));
+    throw error;
+  }
 }
 
 const PROVEN_POLLING_MODE=2;
@@ -186,16 +190,23 @@ export async function setProvenInactiveWiredPolling(device:HIDDevice,expected:Sn
   try{return await session(device,async exchange=>{
     const before=await snapshot(exchange);
     if(before.modelId!==expected.modelId||before.firmware!==expected.firmware||!equal(before.raw,expected.raw))throw new Error("Settings changed. Read again.");
+    requireValidPresetIndices(before);
     if(before.activeMode===PROVEN_POLLING_MODE)throw new Error("Preset 3 is active. Wired polling changes are disabled.");
     const current=(before.raw[3+PROVEN_POLLING_MODE]!>>>6)&3;
     if(!PROVEN_POLLING_INDICES.includes(current as ProvenPollingIndex)||!PROVEN_POLLING_INDICES.includes(target))throw new Error("Only the proven preset 3 values 125, 250, 500 and 1000 Hz are supported.");
     if(current===target)return before;
+    const dpiInfo=parseDpiInfo(await exchange(query(0x22)));
+    const table=await exchange(query(0x23));
+    requireValidPresetIndices(before,resolveConfiguredDpis(dpiInfo,parseDpis(table,dpiInfo.encoding)).length);
+    if(!equal((await snapshot(exchange)).raw,before.raw))throw new Error("Settings changed. Read again.");
     const change=buildInactivePollingChange(before.raw,"wired",PROVEN_POLLING_MODE,target);
     try{targetWasSent=true;await exchange(change.frame);}catch(error){throw new Error("UNCERTAIN: polling command was sent without a verified reply. Stop; do not retry. "+String(error));}
     let after:Snapshot;
     try{after=await snapshot(exchange);}catch(error){throw new Error("UNCERTAIN: identity and polling readback could not be freshly verified. Stop; do not retry. "+String(error));}
     if(after.modelId!==before.modelId||after.firmware!==before.firmware)throw new Error("UNCERTAIN: device identity changed after the polling write. Stop; do not retry.");
     if(!pollingReadbackMatches(after.raw,before.raw,"wired",PROVEN_POLLING_MODE,target))throw new Error("UNCERTAIN: polling target readback did not exactly match. Stop; do not retry.");
+    requireValidPresetIndices(after);
+    if(!equal(await exchange(query(0x22)),dpiInfo.raw)||!equal(await exchange(query(0x23)),table))throw new Error("DPI table changed.");
     return after;
   });}catch(error){
     if(targetWasSent&&!String(error).includes("UNCERTAIN:"))throw new Error("UNCERTAIN: polling transaction failed after the write. Stop; do not retry. "+String(error));

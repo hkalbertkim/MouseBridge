@@ -19,7 +19,7 @@ class OptionElement{constructor(text,value){this.text=text;this.value=value;}}
 class FakeDocument{
   constructor(){
     this.ids=new Map;
-    for(const id of ["activation-panel","active-preset","activate-preset","activation-status","physical-preset-tip","saved-presets","review-heading","preset-instruction","polling-caption","connection-kind","preset-overview","finish-panel","draft-summary","draft-status","discard-draft","settings-card","developer-mode","finish-result","finish-heading","finish-detail","finish-summary","finish-edit","connection-state","dpi-choices","dpi-selection","connect","status","reconnect","controls","mode","level","apply","friendly-controls","friendly-mode","friendly-level","friendly-apply","diagnostics","dpi-summary","dpi-levels","polling-summary","polling-preset-summary","polling-controls","polling-125","polling-250","polling-500","polling-1000","performance","buttons","lighting"])this.ids.set(id,new Element(id));
+    for(const id of ["backup-panel","backup-summary","backup-notice","saved-presets","review-heading","preset-instruction","polling-caption","connection-kind","preset-overview","finish-panel","draft-summary","draft-status","discard-draft","settings-card","developer-mode","finish-result","finish-heading","finish-detail","finish-summary","finish-edit","connection-state","dpi-choices","dpi-selection","connect","status","reconnect","controls","mode","level","apply","friendly-controls","friendly-mode","friendly-level","friendly-apply","diagnostics","dpi-summary","dpi-levels","polling-summary","polling-preset-summary","polling-controls","polling-125","polling-250","polling-500","polling-1000","performance","buttons","lighting"])this.ids.set(id,new Element(id));
     this.tabs=["performance","buttons","lighting"].map((panel,index)=>{const e=new Element("tab-"+panel);e.dataset.panel=panel;e.setAttribute("aria-selected",String(index===0));e.tabIndex=index===0?0:-1;return e;});
     this.ids.get("buttons").hidden=true;this.ids.get("lighting").hidden=true;
   }
@@ -42,11 +42,13 @@ class Device extends EventTarget{
   }
 }
 class HID extends EventTarget{constructor(devices=[]){super();this.devices=devices;}async requestDevice(){return this.devices;}async getDevices(){return this.devices;}}
-function setup(device=new Device(),localPresetQA=false){
+function setup(device=new Device(),storage){
+  const values=new Map;
+  if(storage===undefined)storage={getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,value)};
   const document=new FakeDocument;const hid=new HID([device]);
   globalThis.Option=OptionElement;
-  initializeMouseBridge(document,{hid},true,localPresetQA);
-  return {document,hid,device,el:id=>document.getElementById(id)};
+  initializeMouseBridge(document,{hid},true,storage);
+  return {document,hid,device,storage,el:id=>document.getElementById(id)};
 }
 async function click(element){element.dispatchEvent(new Event("click"));await new Promise(resolve=>setTimeout(resolve,0));}
 async function receiverClick(ui,id){
@@ -110,11 +112,11 @@ test("UI blocks a stale DPI snapshot without sending a setter",async()=>{
   await click(ui.el("friendly-apply"));assert.match(ui.el("status").textContent,/changed/);assert.equal(ui.device.frames.filter(frame=>frame[2]===15).length,0);assert.equal(ui.el("friendly-controls").hidden,true);
 });
 
-test("UI surfaces verified DPI write and automatic rollback paths",async()=>{
+test("UI surfaces verified DPI write and fails closed after an ignored write",async()=>{
   const ok=setup();await click(ok.el("connect"));ok.el("friendly-mode").value="1";await click(ok.el("dpi-choices").children[2]);await click(ok.el("friendly-apply"));
   assert.equal(ok.el("finish-result").dataset.outcome,"success");assert.match(ok.el("finish-summary").textContent,/Sensitivity · Preset 2 — 2,400 DPI/);assert.equal(ok.device.frames.filter(frame=>frame[2]===15).length,1);
   const rollbackDevice=new Device;rollbackDevice.ignoreWrite=true;const rollback=setup(rollbackDevice);await click(rollback.el("connect"));rollback.el("friendly-mode").value="1";await click(rollback.el("dpi-choices").children[2]);await click(rollback.el("friendly-apply"));
-  assert.match(rollback.el("status").textContent,/restored/);assert.equal(rollbackDevice.frames.filter(frame=>frame[2]===15).length,2);assert.equal(rollback.el("friendly-controls").hidden,true);
+  assert.match(rollback.el("status").textContent,/could not be confirmed/);assert.equal(rollbackDevice.frames.filter(frame=>frame[2]===15).length,1);assert.equal(rollback.el("friendly-controls").hidden,true);
 });
 
 test("Performance UI exposes and transports all four proven inactive wired preset rates",async()=>{
@@ -314,7 +316,8 @@ test("failed first write stops subsequent staged operations",async()=>{
   await click(ui.el("dpi-choices").children[4]);await click(ui.el("polling-500"));
   await click(ui.el("friendly-apply"));
   assert.equal(ui.el("finish-result").dataset.outcome,"error");
-  assert.match(ui.el("finish-summary").textContent,/Restored: Sensitivity/);
+  assert.match(ui.el("finish-summary").textContent,/Not confirmed: Sensitivity/);
+  assert.equal(device.frames.filter(f=>f[2]===15).length,1);
   assert.match(ui.el("finish-summary").textContent,/Not attempted: Wired polling/);
   assert.equal(device.frames.filter(f=>f[2]===240).length,0);
 });
@@ -446,7 +449,7 @@ class WirelessDevice extends Device {
     else if(cmd===0x62)data=this.dpiInfo.slice();
     else if(cmd===0x63)data=this.dpis.slice();
     else if(cmd===0x60){
-      if((frame[1]&0xfc)===0x20&&frame[2]===0&&!this.ignoreWrite)this.settings[1]=(this.settings[1]&0xfc)|(frame[1]&3);
+      assert.equal(frame[1],0,"Active-preset selector retired");
       if(frame[2]===15&&!this.ignoreWrite)for(let i=0;i<4;i++)this.settings[i+3]=(this.settings[i+3]&248)|frame[i+3];
       if(frame[2]===240&&!this.ignoreWrite){for(let i=0;i<4;i++)this.settings[i+3]=(this.settings[i+3]&15)|frame[i+3];if(this.pollingMismatch)this.settings[10]^=1;}
       data=this.settings.slice();
@@ -522,33 +525,69 @@ test("the orange final-action color applies to both Done and Save & Finish",()=>
   assert.match(css,/#friendly-apply:hover:enabled\s*\{[^}]*background: var\(--commit-hover\)/);
 });
 
-test("public preview does not expose unverified activation; local receiver QA selects all four without editing DPI",async()=>{
- const ordinary=setup(new WirelessDevice);await receiverClick(ordinary,"connect");
- assert.equal(ordinary.el("activation-panel").hidden,true);
- const ui=setup(new WirelessDevice,true);await receiverClick(ui,"connect");
- assert.equal(ui.el("activation-panel").hidden,false);
- assert.deepEqual(ui.el("active-preset").children.map(x=>x.value),["0","1","2","3"]);
- assert.equal(ui.el("activate-preset").disabled,true);
- const saved=ui.device.settings.slice();
- ui.el("active-preset").value="3";ui.el("active-preset").dispatchEvent(new Event("change"));
- assert.equal(ui.el("activate-preset").disabled,false);
- assert.equal(ui.device.frames.filter(x=>x[0]===0x60&&x[1]!==0).length,0);
- await receiverClick(ui,"activate-preset");
- const expected=saved.slice();expected[1]=(expected[1]&0xfc)|3;
- assert.deepEqual(ui.device.settings,expected);
- assert.equal(ui.el("active-preset").value,"3");assert.equal(ui.el("activate-preset").disabled,true);
- assert.equal(ui.el("preset-overview").children[3].dataset.active,"true");
- assert.equal(ui.el("friendly-mode").children[0].value,"2");
- assert.equal(ui.device.frames.filter(x=>x[0]===0x60&&x[1]!==0).length,1);
+test("retired preset switching is absent in HTML and application code",()=>{
+ const html=readFileSync(new URL("../index.html",import.meta.url),"utf8");
+ const main=readFileSync(new URL("../dist/main.js",import.meta.url),"utf8");
+ assert.doesNotMatch(html,/id="activate-preset"|id="active-preset"|mousebridge-local-qa/);
+ assert.doesNotMatch(main,/setExperimentalReceiverActivePreset|mousebridge-local-qa/);
 });
-test("local preset activation is unavailable with pending edits, on USB, and on disconnect",async()=>{
- const ui=setup(new WirelessDevice,true);await receiverClick(ui,"connect");
- ui.el("active-preset").value="3";ui.el("active-preset").dispatchEvent(new Event("change"));
- await click(ui.el("dpi-choices").children[1]);
- assert.equal(ui.el("activate-preset").disabled,true);
- await click(ui.el("activate-preset"));assert.equal(ui.device.frames.filter(x=>x[0]===0x60&&x[1]!==0).length,0);
- await click(ui.el("discard-draft"));assert.equal(ui.el("activate-preset").disabled,false);
- const event=new Event("disconnect");Object.assign(event,{device:ui.device});ui.hid.dispatchEvent(event);
- assert.equal(ui.el("activation-panel").hidden,true);
- const wired=setup(new Device,true);await click(wired.el("connect"));assert.equal(wired.el("activation-panel").hidden,true);
+test("corrupt preset index blocks both editors and all setting writes",async()=>{
+ for(const device of [new Device(),new WirelessDevice()]){
+  device.settings[3]&=0xf8;
+  const ui=setup(device);
+  if(device.productId===0x27)await receiverClick(ui,"connect");else await click(ui.el("connect"));
+  assert.equal(ui.el("connection-state").textContent,"Recovery needed");
+  assert.match(ui.el("status").textContent,/Invalid saved DPI: Preset 1/);
+  assert.equal(ui.el("friendly-controls").hidden,true);
+  assert.equal(ui.el("polling-controls").hidden,true);
+  assert.equal(ui.el("friendly-apply").disabled,true);
+  await click(ui.el("polling-500"));await click(ui.el("friendly-apply"));
+  assert.equal(device.frames.filter(f=>f[2]!==0).length,0);
+ }
+});
+test("backup is saved before first hardware write, persists after completion and is not applied on refresh",async()=>{
+ const ui=setup();await click(ui.el("connect"));const orig=ui.device.sendReport.bind(ui.device);
+ ui.device.sendReport=async(id,f)=>{
+  if(f[2]===15){
+   const b=JSON.parse(ui.storage.getItem("mousebridge.pre-change-backup.v1"));
+   assert.equal(b.presets[1].dpi,1600);
+   assert.equal(b.activePreset,1);assert.equal(b.transport,"wired");
+  }
+  return orig(id,f);
+ };
+ await click(ui.el("dpi-choices").children[2]);await click(ui.el("friendly-apply"));
+ assert.equal(ui.el("finish-result").dataset.outcome,"success");
+ assert.equal(ui.el("backup-panel").hidden,false);
+ assert.match(ui.el("backup-summary").textContent,/"dpi": 1600/);
+ const next=setup(ui.device,ui.storage);await click(next.el("connect"));
+ assert.equal(next.el("backup-panel").hidden,false);
+ assert.equal(next.device.frames.filter(f=>f[2]===15).length,1);
+});
+test("missing, blocked or non-persisting backup storage blocks every setting change",async()=>{
+ for(const storage of [null,{getItem:()=>null,setItem:()=>{throw Error("quota")}}, {getItem:()=>null,setItem:()=>{}}]){
+  const ui=setup(new Device(),storage);await click(ui.el("connect"));await click(ui.el("polling-500"));await click(ui.el("friendly-apply"));
+  assert.equal(ui.el("connection-state").textContent,"Backup unavailable");
+  assert.equal(ui.el("finish-result").dataset.outcome,"error");
+  assert.equal(ui.device.frames.filter(f=>f[2]!==0).length,0);
+ }
+});
+test("uncertain write keeps pre-change backup and never restores automatically",async()=>{
+ const d=new Device(),ui=setup(d);d.ignoreWrite=true;
+ await click(ui.el("connect"));await click(ui.el("dpi-choices").children[2]);await click(ui.el("friendly-apply"));
+ assert.equal(ui.el("finish-result").dataset.outcome,"error");
+ assert.equal(d.frames.filter(f=>f[2]===15).length,1);
+ assert.equal(ui.el("backup-panel").hidden,false);
+ assert.match(ui.el("backup-summary").textContent,/"dpi": 1600/);
+});
+
+test("stale wired snapshot cannot replace a prior backup or send a setter",async()=>{
+ const ui=setup();await click(ui.el("connect"));await click(ui.el("dpi-choices").children[2]);await click(ui.el("friendly-apply"));
+ const key="mousebridge.pre-change-backup.v1",prior=ui.storage.getItem(key);
+ assert.ok(prior);
+ const next=setup(ui.device,ui.storage);await click(next.el("connect"));
+ await click(next.el("polling-500"));next.device.settings[10]^=1;
+ await click(next.el("friendly-apply"));
+ assert.equal(next.storage.getItem(key),prior);
+ assert.equal(next.device.frames.filter(f=>f[2]===240).length,0);
+ assert.equal(next.el("finish-result").dataset.outcome,"error");
 });

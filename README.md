@@ -30,7 +30,7 @@ MouseBridge solves a narrow problem: inspect and, only where physically proven, 
 2. Connect the A9 by USB cable or its 2.4GHz receiver. Use only one connection for setup, wake the mouse, and close any vendor mouse utility.
 3. Select **Connect mouse**. Choose the mouse in Chrome’s device list and confirm. It may appear as **USB Gaming Mouse** or **2.4G Wireless Receiver**.
 4. In **Performance**, choose a supported DPI and polling rate. USB supports inactive DPI presets; the receiver supports the verified 1,600/2,400 DPI pair on inactive preset 3. Polling is editable on inactive preset 3 in either connection. Your selections are not written yet.
-5. Review the changes and select **Save & Finish**. MouseBridge writes and verifies each change and performs a final read. Close the browser tab when **You’re all set!** appears. If any change cannot be confirmed, refresh and review the actual settings before trying again.
+5. Review the changes and select **Save & Finish**. MouseBridge first saves a local reference backup, then writes and verifies each change and performs a final read. Close the browser tab when **You’re all set!** appears. If any change cannot be confirmed, refresh and review the actual settings before trying again.
 
 Buttons and lighting are not supported in v0.1.
 
@@ -56,7 +56,7 @@ The USB interface is `32c2:0024`. The receiver is `32c2:0027`, model `01660004`,
 
 All four DPI presets are readable. Six device-reported slots are 800, 1600, 2400, 3200, 4800 and 12800 DPI. For the receiver, use the USB cable for DPI changes outside the physically tested preset 3 transition. Switch presets on the mouse, then refresh if the preset to edit is active.
 
-Each edit verifies the identity and complete saved settings, applies a bounded change and verifies readback. The receiver preserves the wired polling bank when editing its wireless bank. An uncertain receiver write stops without retrying or assuming restoration. The displayed polling rates are configured values, not measured report frequency. Bluetooth direct configuration and USB-to-Bluetooth DPI persistence have not been established.
+Each edit verifies the identity and complete saved settings, applies a bounded change and verifies readback. The receiver preserves the wired polling bank when editing its wireless bank. An uncertain write stops without retrying or automatically restoring the previous values. Invalid saved DPI indices block all settings changes. The last pre-change backup stays in this browser, contains only settings values, and is never automatically applied. The backup is for reference, not a unique device identity or an automatic repair. If you see **Recovery needed**, connect by USB, keep the existing backup, and request support. Active-preset switching through software is disabled. The displayed polling rates are configured values, not measured report frequency. Bluetooth direct configuration and USB-to-Bluetooth DPI persistence have not been established.
 
 <br />
 

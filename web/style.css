@@ -236,12 +236,4 @@ a { color: #2a547e; text-underline-offset: 3px; }
 .support-email { grid-column: 1/-1; overflow-wrap: anywhere; }
 @media (max-width: 680px) { .support-request { grid-template-columns: 1fr; } .support-link { justify-self: start; } .compatibility-note a { margin-left: 0; } }
 
-/* Local QA: activation is a different operation from editing saved settings. */
-.activation-panel { margin: 0 0 26px; padding: 20px var(--pad); }
-.activation-panel h2 { font-size: 1.2rem; }
-.activation-panel h2 small { color: var(--muted); font-weight: 500; font-size: .75rem; margin-left: 8px; }
-.activation-actions { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin: 14px 0 10px; }
-.activation-actions .field { margin: 0; flex: 1 1 230px; }
-.activation-actions .field select { width: 100%; }
-.activation-actions button { min-height: 44px; }
-@media (max-width: 480px) { .activation-actions button { width: 100%; } }
+.backup-summary { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .82rem; line-height: 1.5; }

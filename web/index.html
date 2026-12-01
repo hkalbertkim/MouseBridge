@@ -67,17 +67,7 @@
         </div>
         <p class="subreading">Four saved profiles on your mouse.</p>
         <div id="preset-overview" class="preset-overview" role="list" aria-label="Saved mouse presets" hidden></div>
-        <p class="guide-tip" id="physical-preset-tip">To activate another preset, switch it on your mouse, then refresh.</p>
-      </section>
-
-      <section class="settings-card activation-panel" id="activation-panel" aria-labelledby="activation-heading" hidden>
-        <h2 id="activation-heading">Active preset <small>Local test</small></h2>
-        <p class="subreading">Select the preset to use now. This does not edit its saved DPI or polling rate.</p>
-        <div class="activation-actions">
-          <label class="field">Use preset <select id="active-preset"></select></label>
-          <button class="primary" id="activate-preset" disabled>Activate preset</button>
-        </div>
-        <p class="subreading" id="activation-status" aria-live="polite"></p>
+        <p class="guide-tip">To activate another preset, switch it on your mouse, then refresh.</p>
       </section>
 
       <section class="settings-card" id="settings-card" aria-labelledby="settings">
@@ -161,6 +151,11 @@
         <button class="secondary" id="finish-edit">Edit settings again</button>
       </section>
 
+      <details class="help" id="backup-panel" hidden>
+        <summary>Pre-change backup (local reference)</summary>
+        <div><p id="backup-notice"></p><pre class="backup-summary" id="backup-summary"></pre></div>
+      </details>
+
       <section class="settings-card support-request" id="request-support" aria-labelledby="support-heading">
         <div>
           <h2 id="support-heading">Can't configure your mouse on a Mac?</h2>
@@ -174,7 +169,7 @@
         <summary>Connection help</summary>
         <div>
           <p>Use Chrome on macOS. Connect the A9 with a USB data cable or its 2.4GHz receiver. Close the manufacturer's mouse utility. Select <strong>Connect mouse</strong>, choose the mouse in Chrome's device list, then confirm. Chrome may list it as <strong>USB Gaming Mouse</strong> or <strong>2.4G Wireless Receiver</strong>.</p>
-          <p>Use <strong>Refresh settings</strong> to read a mouse you have already connected. If the mouse is missing from the list, check the cable or receiver, wake the mouse, and try again. For 2.4GHz, select 2.4G on the mouse. Timed-out reads can retry automatically; an uncertain settings write never retries automatically.</p>
+          <p>Use <strong>Refresh settings</strong> to read a mouse you have already connected. If the mouse is missing from the list, check the cable or receiver, wake the mouse, and try again. For 2.4GHz, select 2.4G on the mouse. Timed-out reads can retry automatically; an uncertain settings write never retries automatically. MouseBridge saves a local reference backup before changing settings. Invalid saved DPI values block all changes; connect by USB and request recovery. Do not use retired experimental preset activation builds.</p>
           <p>For more background on polling rates, see <a href="https://www.logi.com/en-gb/discover/a/polling-rate-on-a-mouse" target="_blank" rel="noopener noreferrer">Logitech’s polling rate guide</a>. Suggested values are starting points, not requirements.</p>
           <p>Supports A9 model <code>00710107</code>, firmware <code>eb02</code>. USB: inactive DPI presets. 2.4GHz: inactive preset 3 at 1,600 or 2,400 DPI; receiver model <code>01660004</code>, firmware <code>0902</code>. Polling: inactive preset 3 only. Bluetooth settings are unsupported. Select Save &amp; Finish to write and verify your choices. Polling values are configured settings, not measurements of actual report timing.</p>
         </div>
